@@ -32,6 +32,16 @@ pub struct Config {
     pub source: String,
     /// The web client people open on the laptop (GitHub Pages of the repo).
     pub web_url: String,
+    /// When both networks are strict, a relay carries the stream (only then):
+    /// "shared" (Everywhere's, with limits), "own" (your Cloudflare key) or "off".
+    pub relay: String,
+    /// The shared relay's address; empty: the one built in (relay::SHARED_RELAY_URL).
+    pub relay_url: String,
+    /// Random id the shared relay counts this PC's uses by. Not a secret.
+    pub relay_id: String,
+    /// Your own Cloudflare TURN key (dashboard: Realtime > TURN), for "own".
+    pub cf_turn_key_id: String,
+    pub cf_turn_api_token: String,
 }
 
 impl Default for Config {
@@ -49,6 +59,11 @@ impl Default for Config {
             status_port: 47800,
             source: "screen".into(),
             web_url: DEFAULT_WEB_URL.into(),
+            relay: "shared".into(),
+            relay_url: String::new(),
+            relay_id: hex::encode(random_bytes::<16>()),
+            cf_turn_key_id: String::new(),
+            cf_turn_api_token: String::new(),
         }
     }
 }
@@ -116,7 +131,16 @@ pub fn path() -> PathBuf {
 pub fn load_or_create() -> Result<Config, String> {
     let p = path();
     match std::fs::read_to_string(&p) {
-        Ok(s) => serde_json::from_str(&s).map_err(|e| format!("{}: {e}", p.display())),
+        Ok(s) => {
+            let c: Config =
+                serde_json::from_str(&s).map_err(|e| format!("{}: {e}", p.display()))?;
+            // Settings added in a newer version get their defaults saved, so
+            // the random relay id stays the same from now on.
+            if !s.contains("\"relay_id\"") {
+                save(&c)?;
+            }
+            Ok(c)
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let c = Config::default();
             save(&c)?;

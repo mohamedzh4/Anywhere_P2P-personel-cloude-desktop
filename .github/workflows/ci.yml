@@ -23,6 +23,8 @@ jobs:
       - name: Web client tests (crypto vectors shared with Rust, input layout)
         working-directory: web
         run: node test/run.mjs
+      - name: Relay worker tests
+        run: node relay/test.mjs
 
   host-linux:
     runs-on: ubuntu-latest

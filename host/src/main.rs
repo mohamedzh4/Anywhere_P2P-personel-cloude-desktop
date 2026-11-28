@@ -22,6 +22,7 @@ mod net;
 mod nostr;
 mod pake;
 mod permissions;
+mod relay;
 #[cfg(target_os = "macos")]
 mod sck;
 mod session;
@@ -273,11 +274,14 @@ fn lan(args: &[String]) -> Result<(), String> {
                 if let Some(old) = current.take() {
                     old.stop();
                 }
-                match session::start(&sdp, o.clone()) {
-                    Ok((answer, handle)) => {
+                match session::start(&sdp, o.clone(), session::Mode::Auto { relay_ready: false }) {
+                    Ok(session::Started::Session { answer, handle, .. }) => {
                         println!("viewer connected from {:?}", req.remote_addr());
                         current = Some(handle);
                         respond(req, 200, "application/sdp", answer);
+                    }
+                    Ok(session::Started::NeedRelay) => {
+                        respond(req, 500, "text/plain", "no relay in LAN mode\n".into())
                     }
                     Err(e) => {
                         eprintln!("offer failed: {e}");

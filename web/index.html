@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Added to an iPhone home screen it opens full screen (Safari has no full screen for pages). -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-RzAL5ah1Q315YiagDEsrSlkPoOVkrvmNfyb1Z0Re9i0='; connect-src 'self' wss:; img-src 'self' data:; style-src 'self'; font-src 'self'; media-src 'self' blob:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Everywhere</title>
@@ -47,6 +51,7 @@
       <label class="check"><input id="remember" type="checkbox"> Remember the PC code on this browser (never the password)</label>
       <button class="go" id="go" type="submit">Connect</button>
       <div id="step" role="status" aria-live="polite"></div>
+      <button type="button" class="fixlink" id="fix-open" hidden>How to fix this</button>
     </form>
   </div>
 
@@ -56,6 +61,42 @@
     <div><h2>Open source</h2><p><a href="https://github.com/mohamedzh4/Everywhere_P2P-personel-cloude-desktop" target="_blank" rel="noopener">Code, downloads and how it works</a></p></div>
   </section>
 </main>
+
+<dialog id="fix" aria-labelledby="fix-title">
+  <h2 id="fix-title">No direct path</h2>
+  <p id="fix-why"></p>
+
+  <section class="opt" id="opt-relay">
+    <h3><span class="n">1</span> Go through the relay</h3>
+    <p id="relay-text"></p>
+    <button type="button" class="go" id="try-relay">Try through the relay</button>
+  </section>
+
+  <details class="opt">
+    <summary><span class="n">2</span> Turn on IPv6 on the home router</summary>
+    <p>IPv6 has no ports to guess, so two networks with IPv6 connect directly, strict or not.</p>
+    <ol>
+      <li>On the PC's network, open the router's page (often <b>192.168.1.1</b> or <b>192.168.0.1</b>, or the address on its sticker) and sign in.</li>
+      <li>Find <b>IPv6</b> (often under Internet, WAN or Network) and turn it on. If it asks, choose <b>Auto</b>, <b>Native</b> or <b>SLAAC/DHCPv6</b>.</li>
+      <li>Restart Everywhere on the PC. Its window then shows <b>IPv6: yes</b> under Network.</li>
+      <li>Connect from a network with IPv6 too: most 4G/5G networks have it.</li>
+    </ol>
+    <p class="small">No IPv6 from your provider? Ask them for a <b>public IPv4 address</b> (not "CGNAT") and keep <b>UPnP</b> on in the router: then the PC is easy to reach.</p>
+  </details>
+
+  <details class="opt">
+    <summary><span class="n">3</span> Use your own free Cloudflare relay</summary>
+    <ol>
+      <li>Make a free account at <a href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">dash.cloudflare.com</a>.</li>
+      <li>Open <b>Realtime</b> (once called Calls) &gt; <b>TURN Server</b> &gt; <b>Create</b>, and give it a name.</li>
+      <li>Copy the <b>Turn Token ID</b> and the <b>API Token</b> it shows (the token is shown only once).</li>
+      <li>On the PC, in the Everywhere window, under <b>Relay</b>, choose <b>My Cloudflare</b>, paste both, then <b>Save</b> and <b>Test</b>.</li>
+    </ol>
+    <p class="small">Cloudflare's free allowance is about 1,000 GB a month: hundreds of hours of streaming.</p>
+  </details>
+
+  <button type="button" class="go plain" id="fix-close">Close</button>
+</dialog>
 
 <footer class="dock">
   <span><i class="sq pc"></i> Your PC</span>
@@ -67,12 +108,15 @@
   <video id="video" autoplay playsinline></video>
   <div id="bar">
     <div class="info"><span><i class="sq pc"></i> <span id="path">…</span></span><span id="ping"></span></div>
+    <button id="keyboard" class="touch-only" title="Your phone's keyboard">Keyboard</button>
     <button id="fullscreen" title="Full screen, and keys like Esc and Alt+Tab go to your PC">Full screen</button>
     <button id="toggle-stats">Stats</button>
     <button id="disconnect" class="end">Disconnect</button>
   </div>
   <div id="stats" hidden></div>
   <div id="hint">Click the picture to control your PC</div>
+  <button id="menu" class="touch-only" aria-label="Show the menu"><i></i><i></i><i></i></button>
+  <textarea id="kbd" aria-label="Type on your PC" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" rows="1"></textarea>
 </section>
 </body>
 </html>

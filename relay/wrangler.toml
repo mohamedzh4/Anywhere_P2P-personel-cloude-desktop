@@ -1,0 +1,28 @@
+# Everywhere's shared relay (a Cloudflare Worker). Deploy: see README.md.
+name = "everywhere-relay"
+main = "worker.js"
+compatibility_date = "2025-09-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "everywhere-relay"
+# From `npx wrangler d1 create everywhere-relay`:
+database_id = "PUT-THE-DATABASE-ID-HERE"
+
+[triggers]
+crons = ["17 3 * * *"]
+
+# Limits. Change them here and run `npx wrangler deploy` again.
+[vars]
+# "yes" to hand out logins; anything else switches the shared relay off.
+ENABLED = "yes"
+# How long one login works: also the longest a relayed session can last.
+TTL_SECONDS = "3600"
+PER_PC_MONTH = "10"
+PER_PC_DAY = "3"
+PER_IP_DAY = "3"
+ALL_DAY = "10"
+ALL_MONTH = "150"
+
+# Secrets (never in this file): TURN_KEY_ID, TURN_KEY_API_TOKEN, SALT.
+# Set each with `npx wrangler secret put NAME`.

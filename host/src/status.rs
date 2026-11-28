@@ -22,6 +22,28 @@ const PAGE: &str = include_str!("../web/status.html");
 const ICON: &[u8] = include_bytes!("../../assets/icons/everywhere-64.png");
 const FONT: &[u8] = include_bytes!("../../web/vendor/fonts/figtree-latin-wght-normal.woff2");
 
+/// What the window shows about the relay. The API token is never sent back.
+fn relay_status(c: &Config, note: &str) -> serde_json::Value {
+    let ready = crate::relay::ready(c);
+    let key = &c.cf_turn_key_id;
+    json!({
+        "mode": c.relay,
+        "ready": ready.is_ok(),
+        "why": ready.err(),
+        "note": note,
+        "shared_available": crate::relay::shared_url(c).starts_with("https://"),
+        "key_id": if key.chars().count() > 6 { format!("{}…", key.chars().take(6).collect::<String>()) } else { key.clone() },
+        "has_token": !c.cf_turn_api_token.is_empty(),
+    })
+}
+
+fn json_body(req: &mut tiny_http::Request) -> Option<serde_json::Value> {
+    let mut s = String::new();
+    std::io::Read::read_to_string(&mut std::io::Read::take(req.as_reader(), 8 * 1024), &mut s)
+        .ok()?;
+    serde_json::from_str(&s).ok()
+}
+
 /// Serve the page on an already bound 127.0.0.1 server.
 pub fn run(server: Server, cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>) {
     let port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or(0);
@@ -85,6 +107,7 @@ pub fn run(server: Server, cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>
                     "session": session,
                     "events": crate::logbook::recent(),
                     "config_path": config::path().display().to_string(),
+                    "relay": relay_status(&c, &s.relay_note),
                 });
                 reply(req, 200, "application/json", body.to_string());
             }
@@ -114,6 +137,51 @@ pub fn run(server: Server, cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>
                 s.paused = false;
                 s.log("sharing started");
                 reply(req, 200, "application/json", "{}".into());
+            }
+            (Method::Post, "/api/relay") if marked => {
+                let Some(body) = json_body(&mut req) else {
+                    reply(req, 400, "text/plain", "bad body\n".into());
+                    continue;
+                };
+                let mut c = cfg.lock().expect("config");
+                if let Some(m) = body.get("mode").and_then(|v| v.as_str()) {
+                    if ["shared", "own", "off"].contains(&m) {
+                        c.relay = m.into();
+                    }
+                }
+                if let Some(k) = body.get("key_id").and_then(|v| v.as_str()) {
+                    c.cf_turn_key_id = k.trim().into();
+                }
+                if let Some(t) = body.get("token").and_then(|v| v.as_str()) {
+                    c.cf_turn_api_token = t.trim().into();
+                }
+                let saved = config::save(&c);
+                let mode = c.relay.clone();
+                drop(c);
+                state
+                    .lock()
+                    .expect("state")
+                    .log(format!("relay set to: {mode}"));
+                match saved {
+                    Ok(()) => reply(req, 200, "application/json", "{}".into()),
+                    Err(e) => reply(req, 500, "text/plain", e),
+                }
+            }
+            (Method::Post, "/api/relay-test") if marked => {
+                // Asks Cloudflare for one login with the saved key (own key only:
+                // the shared relay's uses are counted).
+                let c = cfg.lock().expect("config").clone();
+                let result = crate::relay::own(&c.cf_turn_key_id, &c.cf_turn_api_token);
+                let note = match &result {
+                    Ok(_) => "test passed".to_string(),
+                    Err(e) => format!("test failed ({e})"),
+                };
+                state.lock().expect("state").relay_note = note;
+                let body = match result {
+                    Ok(_) => json!({"ok": true, "message": "Your Cloudflare key works."}),
+                    Err(e) => json!({"ok": false, "message": e}),
+                };
+                reply(req, 200, "application/json", body.to_string());
             }
             (Method::Post, "/api/unlock") if marked => {
                 let mut s = state.lock().expect("state");

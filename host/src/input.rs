@@ -22,7 +22,13 @@ pub enum InputEvent {
     Key { down: bool, code: String },
     Button { down: bool, button: u8 },
     ReleaseAll,
+    /// Typed text (phone keyboards send characters, not key positions).
+    /// A newline presses Enter.
+    Text(String),
 }
+
+/// Longest text accepted in one message (characters).
+const MAX_TEXT: usize = 2000;
 
 pub fn decode(d: &[u8]) -> Option<InputEvent> {
     let i16at = |o: usize| d.get(o..o + 2).map(|b| i16::from_le_bytes([b[0], b[1]]));
@@ -38,6 +44,11 @@ pub fn decode(d: &[u8]) -> Option<InputEvent> {
         }
         11 => InputEvent::Button { down: *d.get(1)? != 0, button: *d.get(2)? },
         12 => InputEvent::ReleaseAll,
+        13 => {
+            let len = u16at(1)? as usize;
+            let text = std::str::from_utf8(d.get(3..3 + len)?).ok()?;
+            InputEvent::Text(text.chars().take(MAX_TEXT).collect())
+        }
         _ => return None,
     })
 }
@@ -212,6 +223,25 @@ mod platform {
                 let ki = KEYBDINPUT { wVk: VIRTUAL_KEY(0), wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 };
                 send(&[INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki } }]);
             }
+            InputEvent::Text(text) => {
+                let key = |vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS| INPUT {
+                    r#type: INPUT_KEYBOARD,
+                    Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+                };
+                for c in text.chars() {
+                    if c == '\n' {
+                        send(&[key(VK_RETURN, 0, KEYBD_EVENT_FLAGS(0)), key(VK_RETURN, 0, KEYEVENTF_KEYUP)]);
+                        continue;
+                    }
+                    let mut units = [0u16; 2];
+                    for u in c.encode_utf16(&mut units) {
+                        send(&[
+                            key(VIRTUAL_KEY(0), *u, KEYEVENTF_UNICODE),
+                            key(VIRTUAL_KEY(0), *u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP),
+                        ]);
+                    }
+                }
+            }
             InputEvent::ReleaseAll => {}
         }
     }
@@ -355,6 +385,17 @@ mod platform {
                     Some(k) => en.raw(k, dir(*down)),
                     None => Ok(()),
                 },
+                InputEvent::Text(text) => {
+                    for (i, line) in text.split('\n').enumerate() {
+                        if i > 0 {
+                            let _ = en.key(enigo::Key::Return, Direction::Click);
+                        }
+                        if !line.is_empty() {
+                            let _ = en.text(line);
+                        }
+                    }
+                    Ok(())
+                }
                 InputEvent::ReleaseAll => Ok(()),
             };
         });
@@ -381,6 +422,8 @@ mod tests {
         assert_eq!(decode(&hex::decode("0b0002").unwrap()), Some(InputEvent::Button { down: false, button: 2 }));
         assert_eq!(decode(&hex::decode("03000088ff").unwrap()), Some(InputEvent::Wheel { dx: 0, dy: -120 }));
         assert_eq!(decode(&[12]), Some(InputEvent::ReleaseAll));
+        // 13: text, u16 length, UTF-8 ("é\n" = c3 a9 0a)
+        assert_eq!(decode(&hex::decode("0d0300c3a90a").unwrap()), Some(InputEvent::Text("é\n".into())));
     }
 
     #[test]

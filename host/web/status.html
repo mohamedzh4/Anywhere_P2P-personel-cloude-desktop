@@ -154,8 +154,8 @@
   footer p { margin: 0; font-size: 12px; color: var(--mute); flex: 1 1 220px; }
   /* Apple-style alert */
   .scrim { position: fixed; inset: 0; z-index: 8; display: grid; place-items: center; padding: 24px;
-    background: rgba(0, 0, 0, .22); opacity: 0; pointer-events: none; transition: opacity .18s; }
-  .scrim.on { opacity: 1; pointer-events: auto; }
+    background: rgba(0, 0, 0, .22); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .18s, visibility .18s; }
+  .scrim.on { opacity: 1; visibility: visible; pointer-events: auto; }
   .alert { width: min(300px, 100%); border-radius: 18px; text-align: center; transform: scale(1.06); transition: transform .2s cubic-bezier(.2, .9, .3, 1.2); }
   .scrim.on .alert { transform: scale(1); }
   .alert .body { padding: 20px 18px 16px; }
@@ -166,6 +166,32 @@
   .alert .acts button + button { border-left: 1px solid var(--hair); font-weight: 600; }
   .alert .acts button.danger { color: var(--red); }
   .alert .acts button:active { background: var(--fill); }
+  /* segmented control */
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 2px; border-radius: 9px; background: var(--fill); margin: 4px 0 12px; }
+  .seg button { appearance: none; border: 0; height: 28px; border-radius: 7px; background: transparent; color: var(--ink); font: 500 13px/1 var(--ui); cursor: pointer; }
+  .seg button[aria-checked="true"] { background: var(--g-top); box-shadow: 0 1px 3px rgba(0, 0, 0, .14), inset 0 0 0 .5px var(--hair); font-weight: 600; }
+  @media (prefers-color-scheme: dark) { .seg button[aria-checked="true"] { background: rgba(255, 255, 255, .16); } }
+  #relay-state { font-size: 13.5px; margin-bottom: 12px; }
+  /* sheets: bigger popups with steps */
+  .sheet { width: min(460px, 100%); max-height: calc(100vh - 48px); overflow: auto; border-radius: 18px; padding: 20px 20px 16px; text-align: left;
+    transform: scale(1.04); transition: transform .2s cubic-bezier(.2, .9, .3, 1.2); }
+  .scrim.on .sheet { transform: scale(1); }
+  /* steps are read, not glanced at: frost the glass more */
+  .sheet.glass { background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 90%, transparent), color-mix(in srgb, var(--bg) 82%, transparent)); }
+  .sheet h3 { margin: 0 0 6px; font: 600 17px/1.3 var(--ui); }
+  .sheet p { margin: 0 0 10px; font: 400 13.5px/1.45 var(--ui); color: var(--mute); }
+  .sheet ol { margin: 0 0 12px; padding-left: 0; list-style: none; counter-reset: s; display: grid; gap: 9px; }
+  .sheet li { counter-increment: s; position: relative; padding-left: 30px; font: 400 13.5px/1.45 var(--ui); }
+  .sheet li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 20px; height: 20px; border-radius: 50%;
+    background: var(--wine); color: #fff; font: 600 11px/20px var(--ui); text-align: center; }
+  .sheet code { font: 12px ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: var(--cell); padding: 1px 5px; border-radius: 5px; }
+  .sheet a { color: var(--blue); }
+  .sheet label { display: grid; gap: 5px; font: 500 12px/1 var(--ui); color: var(--mute); margin: 10px 0; }
+  .sheet input { height: 34px; border-radius: 8px; border: 0; padding: 0 10px; font: 13px ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--ink);
+    background: var(--cell); box-shadow: inset 0 0 0 1px var(--hair); }
+  .sheet input:focus { outline: 3px solid color-mix(in srgb, var(--blue) 40%, transparent); }
+  .sheet .row { justify-content: flex-end; margin-top: 12px; }
+  #cf-result { font: 500 13px/1.4 var(--ui); min-height: 18px; }
   .toast { position: fixed; z-index: 9; left: 50%; bottom: 20px; transform: translate(-50%, 8px); padding: 9px 16px; border-radius: 999px;
     font: 590 13px/1 var(--ui); opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; }
   .toast.on { opacity: 1; transform: translate(-50%, 0); }
@@ -230,6 +256,17 @@
     </div>
   </section>
 
+  <section class="glass card" id="relay-card">
+    <h2>Relay · when both networks are strict</h2>
+    <p class="sub" style="margin-bottom:10px">Most connections go direct. Only when both networks are strict (phone hotspots, many 4G/5G and
+      some home boxes) does the stream need a relay. It stays encrypted end to end.</p>
+    <div class="seg" role="radiogroup" aria-label="Relay" id="relay-seg">
+      <button role="radio" data-mode="shared">Shared</button><button role="radio" data-mode="own">My Cloudflare</button><button role="radio" data-mode="off">Off</button>
+    </div>
+    <div id="relay-state" class="mute">…</div>
+    <div class="row"><button class="btn" id="tips-ipv6">Router tips (IPv6)</button><button class="btn" id="setup-cf">Set up my Cloudflare</button></div>
+  </section>
+
   <section class="glass card">
     <details id="details">
       <summary><h2>Activity</h2></summary>
@@ -249,11 +286,45 @@
     <div class="acts"><button id="a-no">Cancel</button><button id="a-yes" class="danger"></button></div></div>
 </div>
 
+<div class="scrim" id="sheet-ipv6" role="dialog" aria-modal="true" aria-labelledby="ipv6-title">
+  <div class="sheet glass">
+    <h3 id="ipv6-title">Turn on IPv6 on your router</h3>
+    <p>IPv6 has no ports to guess: two networks with IPv6 connect directly, even strict ones. This is the fastest fix and costs nothing.</p>
+    <ol>
+      <li>Open your router's page in a browser: often <code>192.168.1.1</code> or <code>192.168.0.1</code>, or the address on the router's sticker. Sign in (the password is often on the sticker too).</li>
+      <li>Find <b>IPv6</b>, usually under Internet, WAN, Network or Advanced, and turn it on. If it asks for a type, choose <b>Auto</b>, <b>Native</b> or <b>SLAAC / DHCPv6</b>. Save; the router may restart.</li>
+      <li>Restart Everywhere. Under <b>Network</b> this window then shows <b>IPv6: yes</b>.</li>
+      <li>Connect from a network that has IPv6 too. Most 4G/5G networks do; on a laptop on a phone hotspot, the phone shares it.</li>
+    </ol>
+    <p><b>No IPv6 option?</b> Ask your internet provider to turn it on, or for a <b>public IPv4 address</b> (not "CGNAT"), and keep <b>UPnP</b> on in the router. Then this PC is easy to reach and strict networks connect to it directly.</p>
+    <div class="row"><button class="btn filled" data-close>Done</button></div>
+  </div>
+</div>
+
+<div class="scrim" id="sheet-cf" role="dialog" aria-modal="true" aria-labelledby="cf-title">
+  <div class="sheet glass">
+    <h3 id="cf-title">Your own Cloudflare relay (free)</h3>
+    <p>For when the shared relay's monthly limit is not enough. Cloudflare gives about 1,000 GB a month free: hundreds of hours. Your key stays on this PC.</p>
+    <ol>
+      <li>Make a free account at <a href="#" data-open="https://dash.cloudflare.com/sign-up">dash.cloudflare.com</a> (no card needed for this).</li>
+      <li>In the dashboard open <b>Realtime</b> (once called Calls), then <b>TURN Server</b>, and click <b>Create</b>. Give it a name, such as Everywhere.</li>
+      <li>Cloudflare shows a <b>Turn Token ID</b> and an <b>API Token</b>. Copy both below; the API token is shown only once.</li>
+      <li>Click <b>Save</b>, then <b>Test</b>. "Your Cloudflare key works" means the relay is ready.</li>
+    </ol>
+    <label>Turn Token ID<input id="cf-key" autocomplete="off" spellcheck="false" placeholder="e.g. 4f1c…"></label>
+    <label>API Token<input id="cf-token" type="password" autocomplete="off" spellcheck="false" placeholder="paste it here"></label>
+    <div id="cf-result" class="mute"></div>
+    <div class="row"><button class="btn" data-close>Close</button><button class="btn" id="cf-test">Test</button><button class="btn filled" id="cf-save">Save</button></div>
+  </div>
+</div>
+
 <script>
 const $ = (id) => document.getElementById(id);
 const app = new URLSearchParams(location.search).has('app');
 if (app) $('closing').textContent = 'Closing this window stops Everywhere. Minimise it to keep your PC reachable.';
 const api = (path, method = 'GET') => fetch(path, { method, headers: { 'X-Everywhere': '1' } }).then((r) => r.ok ? r.json() : Promise.reject(r.status));
+const post = (path, body) => fetch(path, { method: 'POST', headers: { 'X-Everywhere': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  .then((r) => r.ok ? r.json() : Promise.reject(r.status));
 let shown = false, last = null;
 
 function toast(text) {
@@ -370,6 +441,22 @@ async function refresh() {
   $('guard').innerHTML = g.locked ? '<span class="bad">Locked after too many tries</span>' : `${g.failures_today} today`;
   $('unlock').hidden = !g.locked;
 
+  // Relay
+  const r = s.relay || {};
+  for (const b of $('relay-seg').children) b.setAttribute('aria-checked', String(b.dataset.mode === r.mode));
+  const rs = $('relay-state');
+  if (r.mode === 'off') {
+    rs.className = 'mute';
+    rs.textContent = 'Off. When both networks are strict, the browser shows how to fix it.';
+  } else if (!r.ready) {
+    rs.className = 'bad';
+    rs.textContent = (r.why || 'Not ready.').replace(/^./, (c) => c.toUpperCase()) + '.';
+  } else {
+    rs.className = '';
+    rs.textContent = (r.mode === 'own' ? `Your Cloudflare key ${r.key_id} is saved.` : 'Ready: shared relay, free with a monthly limit per PC.')
+      + (r.note ? ` Last: ${r.note}.` : '');
+  }
+
   const ev = $('events');
   const atBottom = ev.scrollHeight - ev.scrollTop - ev.clientHeight < 20;
   ev.textContent = s.events.join('\n');
@@ -395,6 +482,52 @@ $('newpw').onclick = () => {
   ask('Make a new password?', 'The old one stops working and anyone connected is disconnected.', 'Make new')
     .then((yes) => yes && api('/api/new-password', 'POST').then(() => { toast('New password made'); refresh(); }));
 };
+// ---- relay choice and its popups ----
+function sheet(id, on) {
+  $(id).classList.toggle('on', on);
+  document.onkeydown = on ? (e) => { if (e.key === 'Escape') sheet(id, false); } : null;
+}
+for (const id of ['sheet-ipv6', 'sheet-cf']) {
+  for (const b of $(id).querySelectorAll('[data-close]')) b.onclick = () => sheet(id, false);
+  $(id).onclick = (e) => { if (e.target === $(id)) sheet(id, false); };
+}
+for (const a of document.querySelectorAll('[data-open]')) {
+  a.onclick = (e) => { e.preventDefault(); window.open(a.dataset.open, '_blank'); };
+}
+$('tips-ipv6').onclick = () => sheet('sheet-ipv6', true);
+$('setup-cf').onclick = () => {
+  $('cf-key').value = ''; $('cf-token').value = '';
+  $('cf-key').placeholder = last?.relay?.key_id || 'e.g. 4f1c…';
+  $('cf-token').placeholder = last?.relay?.has_token ? 'saved (paste a new one to change it)' : 'paste it here';
+  $('cf-result').textContent = ''; $('cf-result').className = 'mute';
+  sheet('sheet-cf', true); $('cf-key').focus();
+};
+$('relay-seg').onclick = (e) => {
+  const mode = e.target.dataset?.mode;
+  if (!mode) return;
+  post('/api/relay', { mode }).then(() => {
+    toast(mode === 'off' ? 'Relay off' : mode === 'own' ? 'Relay: my Cloudflare' : 'Relay: shared');
+    refresh();
+    if (mode === 'own' && !(last?.relay?.has_token)) $('setup-cf').click();
+  });
+};
+async function saveCf() {
+  const body = { mode: 'own' };
+  if ($('cf-key').value.trim()) body.key_id = $('cf-key').value.trim();
+  if ($('cf-token').value.trim()) body.token = $('cf-token').value.trim();
+  await post('/api/relay', body);
+  $('cf-token').value = '';
+  await refresh();
+}
+$('cf-save').onclick = () => saveCf().then(() => { $('cf-result').className = 'ok'; $('cf-result').textContent = 'Saved. Click Test to check it.'; });
+$('cf-test').onclick = async () => {
+  $('cf-result').className = 'mute'; $('cf-result').textContent = 'Asking Cloudflare…';
+  if ($('cf-key').value.trim() || $('cf-token').value.trim()) await saveCf();
+  const t = await post('/api/relay-test', {}).catch(() => ({ ok: false, message: 'Everywhere did not answer.' }));
+  $('cf-result').className = t.ok ? 'ok' : 'bad';
+  $('cf-result').textContent = t.ok ? t.message : `Not working: ${t.message}.`;
+};
+
 refresh(); setInterval(refresh, 1000);
 </script>
 </body>

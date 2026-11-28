@@ -6,8 +6,19 @@
 //!   B→H hello  {v:1, t:"hello",  sid, ya}
 //!   H→B ack    {v:1, t:"ack",    sid, yb, tag}          tag = tag_h
 //!   B→H offer  {v:1, t:"offer",  sid, tag, sdp}         tag = tag_b, sdp sealed with k_b2h
-//!   H→B answer {v:1, t:"answer", sid, sdp}              sdp sealed with k_h2b
-//!   H→B error  {v:1, t:"error",  sid, reason, wait?}    reason: locked | wait | failed
+//!   H→B answer {v:1, t:"answer", sid, sdp, plan, relay_ok, why?}
+//!                                                       sdp sealed with k_h2b; plan: direct |
+//!                                                       spray | birthday | relay | strict
+//!                                                       (strict: only a relay would work, none
+//!                                                       ready, `why`); relay_ok: one is ready
+//!   H→B relay  {v:1, t:"relay",  sid, ice}              both networks strict: ice (iceServers
+//!                                                       JSON, sealed with k_h2b, aad "h2b-ice");
+//!                                                       the browser sends a new offer through it
+//!   B→H offer  {…, relay:true}                          that second offer (same sid and tag)
+//!   B→H offer  {…, want_relay:true}                     "try through the relay" after a failure
+//!   H→B error  {v:1, t:"error",  sid, reason, wait?, why?}
+//!                                                       reason: locked | wait | failed | paused |
+//!                                                       norelay
 //!
 //! Guessing: every hello counts as a failed attempt until a correct `tag_b`
 //! arrives. After 5 failures in a row each new hello must wait 1, 2, 4 … s
@@ -123,6 +134,8 @@ pub struct HostState {
     pub paused: bool,
     /// Permissions and session type this PC needs (see permissions.rs).
     pub checks: Vec<crate::permissions::Check>,
+    /// Last news from the relay, for the window ("shared relay: 3 of 20 this month").
+    pub relay_note: String,
 }
 
 impl HostState {
@@ -140,6 +153,8 @@ struct Pending {
     browser: String,
     keys: pake::SessionKeys,
     created: Instant,
+    /// Relay logins were sent: the next offer comes through the relay.
+    relayed: bool,
 }
 
 fn b64(v: &Value, k: &str) -> Option<Vec<u8>> {
@@ -214,7 +229,7 @@ pub fn run(cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>, opts: session:
                 };
                 let Some((yb, k)) = pake::respond(&code, &password, &sid, &ya, &pake::random_bytes()) else { continue };
                 send(&ev.pubkey, json!({"v":1,"t":"ack","sid":sid_b64,"yb":B64.encode(yb),"tag":B64.encode(k.tag_h)}));
-                pending.insert(sid, Pending { browser: ev.pubkey.clone(), keys: k, created: Instant::now() });
+                pending.insert(sid, Pending { browser: ev.pubkey.clone(), keys: k, created: Instant::now(), relayed: false });
             }
             Some("offer") => {
                 if state.lock().map(|s| s.paused).unwrap_or(true) {
@@ -245,15 +260,101 @@ pub fn run(cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>, opts: session:
                         s.log("previous session replaced");
                     }
                 }
-                match session::start(&sdp, opts.clone()) {
-                    Ok((answer, handle)) => {
-                        let sealed = pake::seal(&p.keys.k_h2b, &pake::aad("h2b", &sid), answer.as_bytes(), pake::random_bytes());
-                        send(&ev.pubkey, json!({"v":1,"t":"answer","sid":sid_b64,"sdp":B64.encode(sealed)}));
+                let relay_round =
+                    p.relayed && msg.get("relay").and_then(Value::as_bool) == Some(true);
+                let want_relay =
+                    !p.relayed && msg.get("want_relay").and_then(Value::as_bool) == Some(true);
+                let c = cfg.lock().expect("config").clone();
+                let relay_ready = crate::relay::ready(&c);
+                let o = opts.clone();
+                let mode = if relay_round {
+                    session::Mode::Relayed
+                } else {
+                    session::Mode::Auto {
+                        relay_ready: relay_ready.is_ok(),
+                    }
+                };
+                let started = if want_relay {
+                    Ok(session::Started::NeedRelay)
+                } else {
+                    session::start(&sdp, o.clone(), mode)
+                };
+                let mut why: Option<String> = relay_ready.as_ref().err().cloned();
+                let started = match started {
+                    Ok(session::Started::NeedRelay) => match crate::relay::fetch(&c) {
+                        Ok(r) => {
+                            let ice = r.ice.to_string();
+                            let sealed = pake::seal(
+                                &p.keys.k_h2b,
+                                &pake::aad("h2b-ice", &sid),
+                                ice.as_bytes(),
+                                pake::random_bytes(),
+                            );
+                            send(
+                                &ev.pubkey,
+                                json!({"v":1,"t":"relay","sid":sid_b64,"ice":B64.encode(sealed)}),
+                            );
+                            if let Ok(mut s) = state.lock() {
+                                s.log(format!("both networks are strict: the browser goes through the relay ({})", r.note));
+                                s.relay_note = r.note;
+                            }
+                            pending.insert(
+                                sid,
+                                Pending {
+                                    relayed: true,
+                                    created: Instant::now(),
+                                    ..p
+                                },
+                            );
+                            continue;
+                        }
+                        Err(e) => {
+                            if let Ok(mut s) = state.lock() {
+                                s.log(format!("relay: {e}"));
+                                s.relay_note = format!("not used: {e}");
+                            }
+                            if want_relay {
+                                send(
+                                    &ev.pubkey,
+                                    json!({"v":1,"t":"error","sid":sid_b64,"reason":"norelay","why":e}),
+                                );
+                                continue;
+                            }
+                            why = Some(e);
+                            // Still try: some strict networks let it through.
+                            session::start(&sdp, o, session::Mode::Auto { relay_ready: false })
+                        }
+                    },
+                    other => other,
+                };
+                match started {
+                    Ok(session::Started::Session {
+                        answer,
+                        handle,
+                        plan,
+                    }) => {
+                        let sealed = pake::seal(
+                            &p.keys.k_h2b,
+                            &pake::aad("h2b", &sid),
+                            answer.as_bytes(),
+                            pake::random_bytes(),
+                        );
+                        let plan = match plan {
+                            crate::net::Plan::Relay if !relay_round => "strict",
+                            other => other.name(),
+                        };
+                        let mut body = json!({"v":1,"t":"answer","sid":sid_b64,"sdp":B64.encode(sealed),
+                            "plan":plan,"relay_ok":relay_ready.is_ok()});
+                        if plan == "strict" {
+                            body["why"] = json!(why.unwrap_or_default());
+                        }
+                        send(&ev.pubkey, body);
                         if let Ok(mut s) = state.lock() {
                             s.session = Some(handle);
                             s.log("browser connected with the right password");
                         }
                     }
+                    Ok(session::Started::NeedRelay) => {}
                     Err(e) => {
                         send(&ev.pubkey, json!({"v":1,"t":"error","sid":sid_b64,"reason":"failed"}));
                         if let Ok(mut s) = state.lock() {

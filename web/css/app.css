@@ -249,6 +249,23 @@ button { font: inherit; cursor: pointer; }
 #bar .end { color: #ffb4ae; }
 #stats { position: absolute; left: 12px; bottom: 12px; padding: 8px 10px; background: rgba(18, 16, 17, .78);
   color: #ece7e2; font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre; pointer-events: none; }
+#video { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* Phones and tablets: a menu button (no mouse to wake the bar), the keyboard. */
+.touch-only { display: none; }
+.touch #bar .touch-only { display: inline-block; }
+.touch #menu { display: grid; }
+#menu { position: absolute; top: 10px; right: 10px; width: 40px; height: 40px; border: 0; border-radius: 50%;
+  background: rgba(18, 16, 17, .55); place-content: center; gap: 4px; transition: opacity .25s; }
+#menu i { display: block; width: 4px; height: 4px; border-radius: 50%; background: #ece7e2; }
+#bar:not(.idle) ~ #menu { opacity: 0; pointer-events: none; }
+/* Off screen to the eye, but focusable so the phone shows its keyboard
+   (16px: iPhones zoom into smaller text fields). */
+#kbd { position: fixed; left: 0; bottom: 0; width: 2px; height: 2px; opacity: 0; font-size: 16px; border: 0; padding: 0;
+  resize: none; caret-color: transparent; background: transparent; color: transparent; }
+.touch #bar { height: 48px; }
+.touch #bar button { padding: 12px 9px; white-space: nowrap; }
+@media (max-width: 400px) { .touch #bar { gap: 0; padding: 0 2px; font-size: 11px; letter-spacing: .03em; } }
+@media (max-width: 560px) { .touch #bar .info { display: none; } }
 #hint { position: absolute; inset: auto 0 22px 0; text-align: center; color: #fff; font-size: 12px;
   letter-spacing: .08em; text-transform: uppercase; text-shadow: 0 1px 3px #000; pointer-events: none; }
 
@@ -263,3 +280,24 @@ button { font: inherit; cursor: pointer; }
   .dock > span { padding: 0 10px; }
   .dock #dock-state { padding: 0 10px; }
 }
+
+/* ---------- "How to fix this" ---------- */
+.fixlink { margin-top: 6px; padding: 0; border: 0; background: none; color: var(--wine); font-size: 13px; letter-spacing: .02em;
+  text-decoration: underline; text-underline-offset: 3px; }
+#fix { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; padding: 28px 28px 20px;
+  border: 1px solid var(--hair); border-radius: 0; background: var(--paper); color: var(--ink); }
+#fix::backdrop { background: rgba(0, 0, 0, .45); }
+#fix h2 { margin: 0 0 8px; font-size: 20px; font-weight: 400; letter-spacing: -.01em; }
+#fix > p { margin: 0 0 18px; font-size: 14px; color: var(--mute); }
+#fix .opt { border-top: 1px solid var(--hair); padding: 14px 0; }
+#fix h3, #fix summary { margin: 0 0 6px; font-size: 13px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; }
+#fix summary { cursor: pointer; margin: 0; }
+#fix .opt p, #fix li { font-size: 14px; }
+#fix .opt p { margin: 6px 0 12px; }
+#fix ol { margin: 10px 0; padding-left: 20px; display: grid; gap: 6px; }
+#fix .small { font-size: 13px; color: var(--mute); }
+#fix a { color: var(--wine); }
+#fix .n { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 6px; background: var(--wine); color: #fff;
+  font-size: 11px; letter-spacing: 0; vertical-align: 1px; }
+.go.plain { margin-top: 8px; background: transparent; border: 1px solid var(--hair); }
+@media (max-width: 480px) { #fix { padding: 22px 16px 16px; } }

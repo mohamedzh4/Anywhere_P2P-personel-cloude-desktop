@@ -32,12 +32,6 @@ pub fn global_ipv6() -> Option<IpAddr> {
 
 const MAGIC: u32 = 0x2112_A442;
 
-/// Ask STUN servers for this socket's public address. Must run before anything
-/// else reads from the socket. Returns the first answer.
-pub fn stun_mapped(sock: &UdpSocket, servers: &[String], timeout: Duration) -> Option<SocketAddr> {
-    stun_query(sock, servers, timeout, 1).into_iter().next()
-}
-
 /// Ask every STUN server from the same socket and return all the answers.
 /// Two different public ports for one socket means the router changes the
 /// port for each destination (a "strict" NAT).
@@ -170,6 +164,194 @@ pub fn predicted_ports(pattern: &PortPattern, n: u16) -> Vec<u16> {
             .collect(),
         _ => Vec::new(),
     }
+}
+
+/// How easy one side's network is to reach, from the public ports its one
+/// socket got from different STUN servers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Nat {
+    /// Same public port for every destination (or only one answer: assumed).
+    Easy,
+    /// A new public port per destination, counting up (predictable).
+    Counting,
+    /// A new public port per destination, in no visible order.
+    Random,
+    /// No public IPv4 address found (UDP blocked, or IPv6 only).
+    Unknown,
+}
+
+impl Nat {
+    pub fn from_ports(ports: &[u16]) -> Nat {
+        if ports.is_empty() {
+            return Nat::Unknown;
+        }
+        match port_pattern(ports) {
+            PortPattern::Stable => Nat::Easy,
+            PortPattern::Sequential { .. } => Nat::Counting,
+            PortPattern::Random => Nat::Random,
+        }
+    }
+    pub fn strict(self) -> bool {
+        matches!(self, Nat::Counting | Nat::Random)
+    }
+    pub fn describe(self) -> &'static str {
+        match self {
+            Nat::Easy => "easy",
+            Nat::Counting => "strict, ports count up",
+            Nat::Random => "strict, random ports",
+            Nat::Unknown => "no public IPv4 found",
+        }
+    }
+}
+
+/// How to reach the browser, decided from both networks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Plan {
+    /// Plain hole punching (plus port prediction when the browser counts up).
+    Direct,
+    /// This PC is easy, the browser strict: also open this PC's side to the
+    /// browser's ports near the ones it showed, so its first packet gets in.
+    Spray,
+    /// This PC is strict, the browser easy: open 256 ports here and give the
+    /// browser 200 guesses ("birthday" punching: a few guesses usually hit).
+    Birthday,
+    /// Both strict: no direct path; only a relay works.
+    Relay,
+}
+
+impl Plan {
+    pub fn name(self) -> &'static str {
+        match self {
+            Plan::Direct => "direct",
+            Plan::Spray => "spray",
+            Plan::Birthday => "birthday",
+            Plan::Relay => "relay",
+        }
+    }
+}
+
+/// Default: direct. One strict side: punch harder from this PC. Both strict
+/// (or the browser has no public IPv4): relay, unless both have IPv6.
+pub fn plan(host: Nat, browser: Nat, same_public_ip: bool, both_ipv6: bool) -> Plan {
+    let p = match (host, browser) {
+        _ if same_public_ip => Plan::Direct,
+        // No STUN answer here: UDP is blocked, a relay would not help either.
+        (Nat::Unknown, _) => Plan::Direct,
+        (_, Nat::Unknown) => Plan::Relay,
+        (h, b) if h.strict() && b.strict() => Plan::Relay,
+        (h, _) if h.strict() => Plan::Birthday,
+        (_, b) if b.strict() => Plan::Spray,
+        _ => Plan::Direct,
+    };
+    if p == Plan::Relay && both_ipv6 {
+        Plan::Direct
+    } else {
+        p
+    }
+}
+
+/// Whether the browser offered a global IPv6 address.
+pub fn offer_has_ipv6(sdp: &str) -> bool {
+    candidates(sdp).any(|(ip, _, _)| matches!(ip, IpAddr::V6(v6) if is_global_v6(&v6)))
+}
+
+/// The relay addresses (TURN) in the browser's offer.
+pub fn relay_ips(sdp: &str) -> Vec<IpAddr> {
+    candidates(sdp)
+        .filter(|(_, _, typ)| *typ == "relay")
+        .map(|(ip, _, _)| ip)
+        .collect()
+}
+
+/// (address, port, type) of every UDP candidate in an SDP.
+fn candidates(sdp: &str) -> impl Iterator<Item = (IpAddr, u16, &str)> {
+    sdp.lines().filter_map(|line| {
+        let f: Vec<&str> = line
+            .trim()
+            .strip_prefix("a=candidate:")?
+            .split_whitespace()
+            .collect();
+        if f.len() < 8 || !f[2].eq_ignore_ascii_case("udp") || f[6] != "typ" {
+            return None;
+        }
+        Some((f[4].parse().ok()?, f[5].parse().ok()?, f[7]))
+    })
+}
+
+/// Ports to open towards a strict browser, nearest to the ones it showed
+/// first (mobile carriers often hand each phone a block of nearby ports),
+/// at most `max`.
+pub fn spray_ports(seen: &[u16], max: usize) -> Vec<u16> {
+    let mut taken = vec![false; 65536];
+    let mut out = Vec::new();
+    let mut push = |p: i64, out: &mut Vec<u16>| {
+        if (1024..=65535).contains(&p) && !taken[p as usize] && out.len() < max {
+            taken[p as usize] = true;
+            out.push(p as u16);
+        }
+    };
+    for d in 0..65536i64 {
+        if out.len() >= max {
+            break;
+        }
+        for &s in seen {
+            push(s as i64 + d, &mut out);
+            push(s as i64 - d, &mut out);
+        }
+    }
+    out
+}
+
+/// `n` different random ports from 1024..=65535.
+pub fn random_ports(n: usize) -> Vec<u16> {
+    let mut out: Vec<u16> = Vec::with_capacity(n);
+    while out.len() < n {
+        let p = 1024 + u16::from_le_bytes(crate::pake::random_bytes()) % (65535 - 1024 + 1);
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// Add guessed candidates (this PC's public address at `ports`) to an SDP
+/// answer, inside the first media section, with the lowest priorities so the
+/// browser tries the real ones first.
+pub fn add_guesses(sdp: &str, ip: IpAddr, ports: &[u16]) -> String {
+    let lines: Vec<&str> = sdp.split("\r\n").collect();
+    let first_m = lines.iter().position(|l| l.starts_with("m="));
+    let Some(first_m) = first_m else {
+        return sdp.to_string();
+    };
+    let end = lines
+        .iter()
+        .skip(first_m + 1)
+        .position(|l| l.starts_with("m="))
+        .map_or(lines.len(), |i| i + first_m + 1);
+    // After the section's last candidate, or before its end (and before a
+    // trailing empty line).
+    let mut at = lines[first_m..end]
+        .iter()
+        .rposition(|l| l.starts_with("a=candidate:"))
+        .map(|i| i + first_m + 1)
+        .unwrap_or(end);
+    while at > first_m + 1 && lines[at - 1].is_empty() {
+        at -= 1;
+    }
+    let extra: Vec<String> = ports
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            format!(
+                "a=candidate:g{i} 1 udp {} {ip} {p} typ srflx raddr 0.0.0.0 rport 0",
+                1000 + i
+            )
+        })
+        .collect();
+    let mut out: Vec<String> = lines[..at].iter().map(|s| s.to_string()).collect();
+    out.extend(extra);
+    out.extend(lines[at..].iter().map(|s| s.to_string()));
+    out.join("\r\n")
 }
 
 pub fn parse_binding_response(d: &[u8], tids: &[[u8; 12]]) -> Option<SocketAddr> {
@@ -322,6 +504,58 @@ a=candidate:5 1 udp 1686052607 2001:db8::5 40003 typ srflx raddr :: rport 0\r\n"
     }
 
     #[test]
+    fn plans() {
+        use Nat::*;
+        assert_eq!(plan(Easy, Easy, false, false), Plan::Direct);
+        assert_eq!(plan(Easy, Random, false, false), Plan::Spray);
+        assert_eq!(plan(Easy, Counting, false, false), Plan::Spray);
+        assert_eq!(plan(Random, Easy, false, false), Plan::Birthday);
+        assert_eq!(plan(Random, Random, false, false), Plan::Relay);
+        assert_eq!(plan(Counting, Random, false, false), Plan::Relay);
+        assert_eq!(plan(Easy, Unknown, false, false), Plan::Relay);
+        assert_eq!(
+            plan(Random, Random, false, true),
+            Plan::Direct,
+            "IPv6 on both"
+        );
+        assert_eq!(
+            plan(Random, Random, true, false),
+            Plan::Direct,
+            "same network"
+        );
+        assert_eq!(plan(Unknown, Random, false, false), Plan::Direct);
+        assert_eq!(Nat::from_ports(&[]), Unknown);
+        assert_eq!(Nat::from_ports(&[4000]), Easy);
+        assert_eq!(Nat::from_ports(&[4000, 52000]), Random);
+    }
+
+    #[test]
+    fn spray_starts_near_the_seen_ports() {
+        let p = spray_ports(&[40000, 40010], 6);
+        assert_eq!(p, vec![40000, 40010, 40001, 39999, 40011, 40009]);
+        assert_eq!(spray_ports(&[1024], 3), vec![1024, 1025, 1026]);
+        let r = random_ports(50);
+        assert_eq!(r.len(), 50);
+        assert!(r.iter().all(|&x| x >= 1024));
+    }
+
+    #[test]
+    fn guesses_go_into_the_first_section() {
+        let sdp = "v=0\r\nm=video 9 UDP\r\na=mid:0\r\na=candidate:1 1 udp 100 10.0.0.2 5000 typ host\r\na=rtcp-mux\r\nm=audio 9 UDP\r\na=mid:1\r\n";
+        let out = add_guesses(sdp, "203.0.113.9".parse().unwrap(), &[7000, 7001]);
+        let want = "v=0\r\nm=video 9 UDP\r\na=mid:0\r\na=candidate:1 1 udp 100 10.0.0.2 5000 typ host\r\n\
+a=candidate:g0 1 udp 1000 203.0.113.9 7000 typ srflx raddr 0.0.0.0 rport 0\r\n\
+a=candidate:g1 1 udp 1001 203.0.113.9 7001 typ srflx raddr 0.0.0.0 rport 0\r\na=rtcp-mux\r\nm=audio 9 UDP\r\na=mid:1\r\n";
+        assert_eq!(out, want);
+        let offer = "a=candidate:1 1 udp 5 2a01:e0a::5 6000 typ host\r\na=candidate:2 1 udp 5 104.30.1.2 3478 typ relay raddr 1.2.3.4 rport 9\r\n";
+        assert!(offer_has_ipv6(offer));
+        assert_eq!(
+            relay_ips(offer),
+            vec!["104.30.1.2".parse::<IpAddr>().unwrap()]
+        );
+    }
+
+    #[test]
     fn global_v6_filter() {
         assert!(is_global_v6(&"2a01:e0a::1".parse().unwrap()));
         assert!(!is_global_v6(&"fe80::1".parse().unwrap()));
@@ -329,4 +563,3 @@ a=candidate:5 1 udp 1686052607 2001:db8::5 40003 typ srflx raddr :: rport 0\r\n"
         assert!(!is_global_v6(&"::1".parse().unwrap()));
     }
 }
-

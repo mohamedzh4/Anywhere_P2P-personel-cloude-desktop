@@ -26,6 +26,43 @@ export function describeNetwork(sdp) {
   return 'This network gives a new public port for every destination (a strict network, common on phone hotspots).';
 }
 
+/** Relay servers from the PC: only stun/turn/turns addresses with string logins. */
+export function checkIce(list) {
+  if (!Array.isArray(list) || !list.length || list.length > 8) return null;
+  const out = [];
+  for (const s of list) {
+    const urls = [].concat(s?.urls || []).filter((u) => typeof u === 'string' && /^(stun|turns?):/.test(u));
+    if (!urls.length) continue;
+    const e = { urls };
+    if (typeof s.username === 'string' && typeof s.credential === 'string') { e.username = s.username; e.credential = s.credential; }
+    out.push(e);
+  }
+  return out.some((e) => e.urls.some((u) => u.startsWith('turn'))) ? out : null;
+}
+
+/** A receive-only peer connection with its offer made and its candidates gathered. */
+async function makePeer(iceServers, gatherMs) {
+  const pc = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' });
+  const video = pc.addTransceiver('video', { direction: 'recvonly' });
+  pc.addTransceiver('audio', { direction: 'recvonly' });
+  const caps = RTCRtpReceiver.getCapabilities?.('video');
+  if (caps && video.setCodecPreferences) {
+    try { video.setCodecPreferences(caps.codecs.filter((c) => /h264|rtx|red|ulpfec/i.test(c.mimeType))); } catch (_) {}
+  }
+  const fast = pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 });
+  const reliable = pc.createDataChannel('reliable');
+  fast.binaryType = reliable.binaryType = 'arraybuffer';
+  await pc.setLocalDescription(await pc.createOffer());
+  await new Promise((res) => {
+    if (pc.iceGatheringState === 'complete') return res();
+    const t = setTimeout(res, gatherMs);
+    pc.addEventListener('icegatheringstatechange', () => {
+      if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); }
+    });
+  });
+  return { pc, fast, reliable };
+}
+
 export class ConnectError extends Error {
   constructor(kind, message) { super(message); this.kind = kind; }
 }
@@ -48,10 +85,11 @@ function waitFor(pool, sid, predicate, ms) {
 
 /**
  * Connect to a PC. `onStep(text)` reports progress. Resolves with
- * { pc, fast, reliable } once the host has answered; the caller waits for
- * the media connection itself.
+ * { pc, fast, reliable, plan, relayOk, why } once the host has answered; the
+ * caller waits for the media connection itself. `wantRelay`: go through the
+ * relay straight away (after a direct try failed).
  */
-export async function connect(pcCode, password, onStep) {
+export async function connect(pcCode, password, onStep, { wantRelay = false } = {}) {
   const code = pcCode.replace(/\D/g, '');
   if (code.length !== 9) throw new ConnectError('code', 'The PC code has 9 digits.');
   const topic = topicFor(code);
@@ -75,24 +113,7 @@ export async function connect(pcCode, password, onStep) {
     }
 
     // WebRTC offer first, so the handshake round trips stay short.
-    const pc = new RTCPeerConnection({ iceServers: STUN, bundlePolicy: 'max-bundle' });
-    const video = pc.addTransceiver('video', { direction: 'recvonly' });
-    pc.addTransceiver('audio', { direction: 'recvonly' });
-    const caps = RTCRtpReceiver.getCapabilities?.('video');
-    if (caps && video.setCodecPreferences) {
-      try { video.setCodecPreferences(caps.codecs.filter((c) => /h264|rtx|red|ulpfec/i.test(c.mimeType))); } catch (_) {}
-    }
-    const fast = pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 });
-    const reliable = pc.createDataChannel('reliable');
-    fast.binaryType = reliable.binaryType = 'arraybuffer';
-    await pc.setLocalDescription(await pc.createOffer());
-    await new Promise((res) => {
-      if (pc.iceGatheringState === 'complete') return res();
-      const t = setTimeout(res, 3000);
-      pc.addEventListener('icegatheringstatechange', () => {
-        if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); }
-      });
-    });
+    let peer = await makePeer(STUN, 3000);
 
     onStep('Looking for your PC…');
     const sid = pake.randomBytes(pake.SID_LEN);
@@ -116,19 +137,36 @@ export async function connect(pcCode, password, onStep) {
     }
     const host = ack.ev.pubkey;
 
-    onStep('Connecting to your PC…');
-    const sealed = await pake.seal(keys.kB2h, pake.aad('b2h', sid), enc.encode(pc.localDescription.sdp));
-    const answerP = waitFor(pool, sidB64, (ev, m) => m.t === 'answer' && ev.pubkey === host, 15000);
-    send({ v: 1, t: 'offer', sid: sidB64, tag: b64.enc(keys.tagB), sdp: b64.enc(sealed) }, host);
-    let answer;
-    try { answer = await answerP; } catch (e) {
-      if (e.kind === 'failed') throw new ConnectError('failed', 'Your PC could not start the stream. Look at its status page.');
-      throw new ConnectError('offline', 'Your PC stopped answering.');
+    onStep(wantRelay ? 'Asking your PC for the relay…' : 'Connecting to your PC…');
+    const offer = async (extra) => {
+      const sealed = await pake.seal(keys.kB2h, pake.aad('b2h', sid), enc.encode(peer.pc.localDescription.sdp));
+      const p = waitFor(pool, sidB64, (ev, m) => (m.t === 'answer' || m.t === 'relay') && ev.pubkey === host, 20000);
+      send({ v: 1, t: 'offer', sid: sidB64, tag: b64.enc(keys.tagB), sdp: b64.enc(sealed), ...extra }, host);
+      try { return (await p).msg; } catch (e) {
+        if (e.kind === 'failed') throw new ConnectError('failed', 'Your PC could not start the stream. Look at its status page.');
+        if (e.kind === 'norelay') throw new ConnectError('norelay', 'Your PC has no relay to offer right now.');
+        throw new ConnectError('offline', 'Your PC stopped answering.');
+      }
+    };
+    let reply = await offer(wantRelay ? { want_relay: true } : {});
+    let relayed = false;
+    if (reply.t === 'relay') {
+      // Both networks are strict: make the connection again, through the relay.
+      const ice = await pake.open(keys.kH2b, pake.aad('h2b-ice', sid), b64.dec(reply.ice));
+      let servers = null;
+      try { servers = ice && checkIce(JSON.parse(dec.decode(ice))); } catch (_) {}
+      if (!servers) throw new ConnectError('tamper', 'The relay details were damaged on the way. Try again.');
+      onStep('Both networks are strict: connecting through the relay…');
+      try { peer.pc.close(); } catch (_) {}
+      peer = await makePeer([...STUN, ...servers], 5000);
+      relayed = true;
+      reply = await offer({ relay: true });
+      if (reply.t !== 'answer') throw new ConnectError('failed', 'Your PC could not start the stream through the relay.');
     }
-    const sdp = await pake.open(keys.kH2b, pake.aad('h2b', sid), b64.dec(answer.msg.sdp));
+    const sdp = await pake.open(keys.kH2b, pake.aad('h2b', sid), b64.dec(reply.sdp));
     if (!sdp) throw new ConnectError('tamper', 'The answer was damaged on the way. Try again.');
-    await pc.setRemoteDescription({ type: 'answer', sdp: dec.decode(sdp) });
-    return { pc, fast, reliable };
+    await peer.pc.setRemoteDescription({ type: 'answer', sdp: dec.decode(sdp) });
+    return { ...peer, plan: relayed ? 'relay' : String(reply.plan || 'direct'), relayOk: !!reply.relay_ok && !relayed, why: String(reply.why || '') };
   } finally {
     // The relays are only for the hello; media goes straight to the PC.
     setTimeout(() => pool.close(), 2000);

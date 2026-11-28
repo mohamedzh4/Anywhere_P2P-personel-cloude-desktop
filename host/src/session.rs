@@ -2,7 +2,7 @@
 //! when available, IPv6), and the threads that feed it: capture → encode,
 //! audio, and input from the browser.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -57,7 +57,30 @@ pub struct Status {
     pub audio: bool,
     pub input_events: u64,
     pub started_secs_ago: u64,
+    /// How the path was looked for: direct, spray, birthday or relay.
+    pub plan: String,
 }
+
+/// How to start: work out the way in (and say when only a relay can work),
+/// or the browser's second offer, made through a relay.
+pub enum Mode {
+    Auto { relay_ready: bool },
+    Relayed,
+}
+
+pub enum Started {
+    Session {
+        answer: String,
+        handle: Handle,
+        plan: net::Plan,
+    },
+    /// Both networks are strict and a relay is ready: ask the browser to use it.
+    NeedRelay,
+}
+
+/// Extra sockets of birthday punching, by the browser address each one
+/// heard from: replies to that address leave through the same socket.
+type Routes = Arc<Mutex<HashMap<SocketAddr, Arc<UdpSocket>>>>;
 
 enum Msg {
     Net { data: Vec<u8>, source: SocketAddr, destination: SocketAddr },
@@ -112,7 +135,7 @@ struct Sock {
 }
 
 /// Accept a browser offer, start the session, and return the SDP answer.
-pub fn start(offer_sdp: &str, opts: Options) -> Result<(String, Handle), String> {
+pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, String> {
     let offer = SdpOffer::from_sdp_string(offer_sdp).map_err(|e| format!("bad offer: {e}"))?;
     let bwe = opts.adaptive.then(|| Bitrate::bps((opts.max_bitrate_bps / 2) as u64));
     let mut rtc = RtcConfig::new()
@@ -129,21 +152,27 @@ pub fn start(offer_sdp: &str, opts: Options) -> Result<(String, Handle), String>
     let mut socks: Vec<Sock> = Vec::new();
     let mut upnp: Option<net::UpnpMapping> = None;
     let mut offered: Vec<String> = Vec::new();
+    let mut mapped: Option<SocketAddr> = None;
+    let mut host_nat = net::Nat::Unknown;
     let v4 = opts.bind.or_else(net::local_ipv4).unwrap_or(IpAddr::from([127, 0, 0, 1]));
     let s4 = UdpSocket::bind(SocketAddr::new(v4, 0)).map_err(|e| format!("udp bind {v4}: {e}"))?;
     let l4 = s4.local_addr().map_err(|e| e.to_string())?;
     rtc.add_local_candidate(Candidate::host(l4, "udp").map_err(|e| e.to_string())?);
     offered.push(format!("local {l4}"));
     if opts.bind.is_none() {
-        // Public address of this socket, for hole punching.
-        match net::stun_mapped(&s4, &opts.stun_servers, Duration::from_millis(2500)) {
-            Some(mapped) if mapped != l4 => {
-                if let Ok(c) = Candidate::server_reflexive(mapped, l4, "udp") {
+        // Public address of this socket, for hole punching; asking every
+        // server also shows whether this network is easy or strict.
+        let answers = net::stun_all(&s4, &opts.stun_servers, Duration::from_millis(1500));
+        host_nat = net::Nat::from_ports(&answers.iter().map(SocketAddr::port).collect::<Vec<_>>());
+        match answers.first() {
+            Some(&m) if m != l4 => {
+                mapped = Some(m);
+                if let Ok(c) = Candidate::server_reflexive(m, l4, "udp") {
                     rtc.add_local_candidate(c);
-                    offered.push(format!("public {mapped}"));
+                    offered.push(format!("public {m} ({} network)", host_nat.describe()));
                 }
             }
-            Some(_) => {}
+            Some(_) => host_nat = net::Nat::Easy, // a public address on the PC itself
             None => offered.push("NO public address (no STUN answer: UDP blocked?)".into()),
         }
         // A real open port on the router, when it allows UPnP.
@@ -152,6 +181,7 @@ pub fn start(offer_sdp: &str, opts: Options) -> Result<(String, Handle), String>
                 if let Ok(c) = Candidate::server_reflexive(m.external, l4, "udp") {
                     rtc.add_local_candidate(c);
                     offered.push(format!("router port {}", m.external));
+                    host_nat = net::Nat::Easy; // an open port: anyone can reach it
                 }
                 upnp = Some(m);
             }
@@ -170,10 +200,58 @@ pub fn start(offer_sdp: &str, opts: Options) -> Result<(String, Handle), String>
     }
     socks.insert(0, Sock { socket: s4, local: l4 });
 
+    // ---- the plan: direct, punch harder, or relay ----
+    let browser = net::remote_public_v4(offer_sdp);
+    let browser_nat =
+        net::Nat::from_ports(browser.first().map(|(_, p)| p.as_slice()).unwrap_or(&[]));
+    let relay_ips = net::relay_ips(offer_sdp);
+    let plan = match mode {
+        _ if opts.bind.is_some() => net::Plan::Direct,
+        Mode::Relayed => net::Plan::Relay,
+        Mode::Auto { .. } => {
+            let same_ip = mapped.is_some_and(|m| browser.iter().any(|(ip, _)| *ip == m.ip()));
+            let both_v6 = socks.iter().any(|s| s.local.is_ipv6()) && net::offer_has_ipv6(offer_sdp);
+            net::plan(host_nat, browser_nat, same_ip, both_v6)
+        }
+    };
+    if opts.bind.is_none() {
+        crate::say!("  this PC offers: {}", offered.join(", "));
+    }
+    if let (net::Plan::Relay, Mode::Auto { relay_ready: true }) = (plan, &mode) {
+        crate::say!(
+            "  both networks are strict (this PC: {}, browser: {}): using the relay",
+            host_nat.describe(),
+            browser_nat.describe()
+        );
+        return Ok(Started::NeedRelay);
+    }
+
     let answer = rtc.sdp_api().accept_offer(offer).map_err(|e| format!("accept offer: {e}"))?;
-    crate::say!("  this PC offers: {}", offered.join(", "));
+    let mut answer = answer.to_sdp_string();
+    let routes: Routes = Arc::default();
+    let mut birthday: Vec<UdpSocket> = Vec::new();
     if opts.bind.is_none() {
         probe_strict_browser(&mut rtc, offer_sdp);
+        match plan {
+            net::Plan::Direct => {}
+            net::Plan::Spray => crate::say!("  plan: this PC also opens its side to the browser's nearby ports"),
+            net::Plan::Birthday => {
+                if let (Some(m), Some((bip, bports))) = (mapped, browser.first()) {
+                    birthday = open_birthday_ports(v4, *bip, bports);
+                    answer = net::add_guesses(&answer, m.ip(), &net::random_ports(BIRTHDAY_GUESSES));
+                    crate::say!(
+                        "  plan: this PC is strict and the browser easy: {} ports opened here, {BIRTHDAY_GUESSES} guesses for the browser",
+                        birthday.len()
+                    );
+                }
+            }
+            net::Plan::Relay if matches!(mode, Mode::Relayed) => crate::say!("  plan: through the relay"),
+            net::Plan::Relay => crate::say!(
+                "  both networks are strict (this PC: {}, browser: {}) and no relay is set up: a direct path is unlikely",
+                host_nat.describe(),
+                browser_nat.describe()
+            ),
+        }
     }
 
     let shared = Arc::new(Shared {
@@ -181,7 +259,11 @@ pub fn start(offer_sdp: &str, opts: Options) -> Result<(String, Handle), String>
         connected: AtomicBool::new(false),
         want_keyframe: AtomicBool::new(true),
         estimate_bps: AtomicU64::new((opts.max_bitrate_bps / 2) as u64),
-        status: Mutex::new(Status { state: "connecting".into(), ..Default::default() }),
+        status: Mutex::new(Status {
+            state: "connecting".into(),
+            plan: plan.name().into(),
+            ..Default::default()
+        }),
         started: Instant::now(),
     });
     let (tx, rx) = mpsc::channel::<Msg>();
@@ -189,28 +271,164 @@ pub fn start(offer_sdp: &str, opts: Options) -> Result<(String, Handle), String>
     for s in &socks {
         let sock = s.socket.try_clone().map_err(|e| e.to_string())?;
         let (tx, shared) = (tx.clone(), shared.clone());
-        thread::Builder::new().name("udp-recv".into()).spawn(move || recv_loop(sock, tx, shared)).map_err(|e| e.to_string())?;
+        thread::Builder::new()
+            .name("udp-recv".into())
+            .spawn(move || recv_loop(sock, None, tx, shared))
+            .map_err(|e| e.to_string())?;
+    }
+    if plan == net::Plan::Spray {
+        if let Some((ip, ports)) = browser.first() {
+            let (sock, shared, ip, ports) = (
+                socks[0].socket.try_clone().map_err(|e| e.to_string())?,
+                shared.clone(),
+                *ip,
+                ports.clone(),
+            );
+            thread::Builder::new()
+                .name("spray".into())
+                .spawn(move || spray(sock, ip, &ports, &shared))
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    if !birthday.is_empty() {
+        let (tx, shared, routes) = (tx.clone(), shared.clone(), routes.clone());
+        thread::Builder::new()
+            .name("birthday".into())
+            .spawn(move || birthday_loop(birthday, l4, routes, tx, shared))
+            .map_err(|e| e.to_string())?;
     }
     {
         let (tx, shared, opts) = (tx.clone(), shared.clone(), opts.clone());
         thread::Builder::new().name("encode".into()).spawn(move || encode_loop(opts, tx, shared)).map_err(|e| e.to_string())?;
     }
-    {
-        let shared = shared.clone();
-        thread::Builder::new()
-            .name("rtc".into())
-            .spawn(move || {
-                let _upnp = upnp; // the router port closes when the session ends
-                if let Err(e) = rtc_loop(rtc, socks, rx, tx, &shared) {
-                    crate::say!("session ended: {e}");
-                }
-                shared.stop.store(true, Ordering::Relaxed);
-                shared.set(|s| s.state = "ended".into());
-                crate::say!("session closed");
-            })
-            .map_err(|e| e.to_string())?;
+    let handle = Handle {
+        shared: shared.clone(),
+    };
+    thread::Builder::new()
+        .name("rtc".into())
+        .spawn(move || {
+            let _upnp = upnp; // the router port closes when the session ends
+            if let Err(e) = rtc_loop(rtc, socks, routes, relay_ips, rx, tx, &shared) {
+                crate::say!("session ended: {e}");
+            }
+            shared.stop.store(true, Ordering::Relaxed);
+            shared.set(|s| s.state = "ended".into());
+            crate::say!("session closed");
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(Started::Session {
+        answer,
+        handle,
+        plan,
+    })
+}
+
+const BIRTHDAY_PORTS: usize = 256;
+const BIRTHDAY_GUESSES: usize = 200;
+/// At most this many ports of a strict browser are opened (each one is an
+/// entry in the home router's table, which is not endless).
+const SPRAY_PORTS: usize = 16_000;
+
+/// Birthday punching, this PC's half: many sockets, each sending to the
+/// browser so this (strict) network opens a new public port for each. The
+/// browser then tries guesses at this PC's address; with 256 open ports, one
+/// of its 200 guesses hits about half the time.
+fn open_birthday_ports(v4: IpAddr, browser_ip: IpAddr, browser_ports: &[u16]) -> Vec<UdpSocket> {
+    let mut out = Vec::new();
+    for _ in 0..BIRTHDAY_PORTS {
+        let Ok(s) = UdpSocket::bind(SocketAddr::new(v4, 0)) else {
+            break;
+        };
+        for &p in browser_ports {
+            let _ = s.send_to(&[0], SocketAddr::new(browser_ip, p));
+        }
+        if s.set_nonblocking(true).is_ok() {
+            out.push(s);
+        }
     }
-    Ok((answer.to_sdp_string(), Handle { shared }))
+    out
+}
+
+/// Listen on the birthday sockets. A socket that hears from the browser has
+/// found a path: its packets go to str0m as if they had arrived on the main
+/// socket, and replies to that address leave through it (see `routes`).
+fn birthday_loop(
+    mut socks: Vec<UdpSocket>,
+    main: SocketAddr,
+    routes: Routes,
+    tx: Sender<Msg>,
+    shared: Arc<Shared>,
+) {
+    let mut buf = vec![0u8; 2000];
+    let mut heard = vec![false; socks.len()];
+    let started = Instant::now();
+    while !shared.stop.load(Ordering::Relaxed) {
+        let mut got = false;
+        for (i, s) in socks.iter().enumerate() {
+            while let Ok((n, source)) = s.recv_from(&mut buf) {
+                got = true;
+                if !heard[i] {
+                    heard[i] = true;
+                    if let Ok(c) = s.try_clone() {
+                        routes.lock().expect("routes").insert(source, Arc::new(c));
+                    }
+                    crate::say!(
+                        "  birthday punching: the browser got through on port {}",
+                        s.local_addr().map(|a| a.port()).unwrap_or(0)
+                    );
+                }
+                if tx
+                    .send(Msg::Net {
+                        data: buf[..n].to_vec(),
+                        source,
+                        destination: main,
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        }
+        // Once connected (or after 40 s), keep only the sockets that worked,
+        // each with its own blocking receiver.
+        if shared.connected.load(Ordering::Relaxed) || started.elapsed() > Duration::from_secs(40) {
+            for (s, h) in socks.drain(..).zip(heard.iter()) {
+                if *h && s.set_nonblocking(false).is_ok() {
+                    let (tx, shared) = (tx.clone(), shared.clone());
+                    thread::spawn(move || recv_loop(s, Some(main), tx, shared));
+                }
+            }
+            return;
+        }
+        if !got {
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+/// This PC is easy, the browser strict: its first packet to this PC comes
+/// from a port nobody has seen, and a careful home router drops it. Sending
+/// one small packet to each of the browser's nearby ports opens this side for
+/// them, so the browser's next try gets in (and ICE takes it from there).
+fn spray(sock: UdpSocket, ip: IpAddr, seen: &[u16], shared: &Shared) {
+    // The browser starts sending once it has the answer, through the meeting point.
+    thread::sleep(Duration::from_millis(800));
+    let ports = net::spray_ports(seen, SPRAY_PORTS);
+    for round in 0..2 {
+        for chunk in ports.chunks(200) {
+            if shared.connected.load(Ordering::Relaxed) || shared.stop.load(Ordering::Relaxed) {
+                return;
+            }
+            for &p in chunk {
+                let _ = sock.send_to(&[0], SocketAddr::new(ip, p));
+            }
+            thread::sleep(Duration::from_millis(20)); // about 10,000 a second
+        }
+        if round == 0 {
+            crate::say!("  spray: opened {} ports towards the browser", ports.len());
+            thread::sleep(Duration::from_secs(2));
+        }
+    }
 }
 
 /// A browser behind a "strict" NAT (common on phone hotspots and mobile
@@ -248,8 +466,15 @@ fn probe_strict_browser(rtc: &mut Rtc, offer_sdp: &str) {
     }
 }
 
-fn recv_loop(sock: UdpSocket, tx: Sender<Msg>, shared: Arc<Shared>) {
-    let destination = sock.local_addr().expect("bound socket");
+/// `as_destination`: report packets as received on this address instead
+/// (birthday sockets stand in for the main one).
+fn recv_loop(
+    sock: UdpSocket,
+    as_destination: Option<SocketAddr>,
+    tx: Sender<Msg>,
+    shared: Arc<Shared>,
+) {
+    let destination = as_destination.unwrap_or_else(|| sock.local_addr().expect("bound socket"));
     let _ = sock.set_read_timeout(Some(Duration::from_millis(500)));
     let mut buf = vec![0u8; 2000];
     while !shared.stop.load(Ordering::Relaxed) {
@@ -387,7 +612,10 @@ fn pick_pt(rtc: &mut Rtc, mid: Mid, codec: Codec) -> Option<Pt> {
     best.map(|(_, pt)| pt)
 }
 
-fn describe_path(local: SocketAddr, remote: SocketAddr) -> String {
+fn describe_path(local: SocketAddr, remote: SocketAddr, relay_ips: &[IpAddr]) -> String {
+    if relay_ips.contains(&remote.ip()) {
+        return "relay (Cloudflare)".into();
+    }
     let private = |ip: IpAddr| match ip {
         IpAddr::V4(v) => v.is_private() || v.is_loopback() || v.is_link_local(),
         IpAddr::V6(v) => (v.segments()[0] & 0xfe00) == 0xfc00 || v.is_loopback(),
@@ -451,7 +679,15 @@ impl PaceStats {
     }
 }
 
-fn rtc_loop(mut rtc: Rtc, socks: Vec<Sock>, rx: Receiver<Msg>, tx: Sender<Msg>, shared: &Arc<Shared>) -> Result<(), String> {
+fn rtc_loop(
+    mut rtc: Rtc,
+    socks: Vec<Sock>,
+    routes: Routes,
+    relay_ips: Vec<IpAddr>,
+    rx: Receiver<Msg>,
+    tx: Sender<Msg>,
+    shared: &Arc<Shared>,
+) -> Result<(), String> {
     let mut video: Option<(Mid, Pt)> = None;
     let mut audio: Option<(Mid, Pt)> = None;
     // Keeps audio capture alive for the session.
@@ -469,8 +705,22 @@ fn rtc_loop(mut rtc: Rtc, socks: Vec<Sock>, rx: Receiver<Msg>, tx: Sender<Msg>, 
         let timeout = match rtc.poll_output().map_err(|e| e.to_string())? {
             Output::Timeout(t) => t,
             Output::Transmit(t) => {
-                let sock = socks.iter().find(|s| s.local == t.source).unwrap_or(&socks[0]);
-                let _ = sock.socket.send_to(&t.contents, t.destination);
+                let routed = routes
+                    .lock()
+                    .ok()
+                    .and_then(|r| r.get(&t.destination).cloned());
+                match routed {
+                    Some(s) => {
+                        let _ = s.send_to(&t.contents, t.destination);
+                    }
+                    None => {
+                        let sock = socks
+                            .iter()
+                            .find(|s| s.local == t.source)
+                            .unwrap_or(&socks[0]);
+                        let _ = sock.socket.send_to(&t.contents, t.destination);
+                    }
+                }
                 if let Some((_, pt)) = video {
                     pace.on_transmit(&t.contents, pt, Instant::now());
                 }
@@ -558,7 +808,7 @@ fn rtc_loop(mut rtc: Rtc, socks: Vec<Sock>, rx: Receiver<Msg>, tx: Sender<Msg>, 
                     rtc.handle_input(input).map_err(|e| e.to_string())?;
                     if shared.connected.load(Ordering::Relaxed) && !path_known {
                         path_known = true;
-                        let p = describe_path(destination, source);
+                        let p = describe_path(destination, source, &relay_ips);
                         crate::say!("connected: {p}");
                         shared.set(|st| {
                             st.path = p;

@@ -87,5 +87,73 @@ await test('network: strict networks are recognised from the offer', async () =>
   eq(/easy/.test(describeNetwork([c(40001), c(40009, '2001:db8::1')].join('\r\n'))), true, 'IPv6 ignored');
 });
 
+await test('relay: only stun/turn servers from the PC are used', async () => {
+  const { checkIce } = await import('../js/connect.js');
+  const turn = { urls: ['turn:turn.cloudflare.com:3478?transport=udp', 'javascript:x'], username: 'u', credential: 'c' };
+  eq(JSON.stringify(checkIce([turn])), JSON.stringify([{ urls: ['turn:turn.cloudflare.com:3478?transport=udp'], username: 'u', credential: 'c' }]), 'keeps TURN, drops the rest');
+  eq(checkIce([{ urls: 'stun:stun.cloudflare.com:3478' }]), null, 'STUN alone is no relay');
+  eq(checkIce('nope'), null, 'not a list');
+  eq(checkIce([]), null, 'empty');
+});
+
+await test('touch: tap, drag, long press, two-finger scroll and tap', async () => {
+  const sent = [];
+  const channel = { readyState: 'open', send: (d) => sent.push(hex.enc(d)) };
+  const handlers = {};
+  const video = { videoWidth: 1000, videoHeight: 500, addEventListener: (t, f) => { handlers[t] = f; }, removeEventListener() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 500 }) };
+  I.attachTouch(video, channel);
+  const ev = (touches, changed = touches, timeStamp = 0) => ({ touches, changedTouches: changed, timeStamp, preventDefault() {} });
+  const t = (x, y) => ({ clientX: x, clientY: y });
+  const abs = (x, y) => hex.enc(I.encodeAbs(x, y));
+  const btn = (d, b) => hex.enc(I.encodeButton(d, b));
+
+  handlers.touchstart(ev([t(500, 250)]));
+  handlers.touchend(ev([], [t(500, 250)], 100));
+  eq(sent.join(' '), [abs(32768, 32768), btn(true, 0), btn(false, 0)].join(' '), 'tap = move + left click');
+
+  sent.length = 0;
+  handlers.touchstart(ev([t(0, 0)], undefined, 1000));
+  handlers.touchmove(ev([t(100, 0)]));
+  handlers.touchend(ev([], [t(100, 0)], 1200));
+  eq(sent.join(' '), [abs(0, 0), btn(true, 0), abs(6554, 0), btn(false, 0)].join(' '), 'drag = press, move, release');
+
+  sent.length = 0;
+  handlers.touchstart(ev([t(10, 10)], undefined, 2000));
+  await new Promise((r) => setTimeout(r, 650));
+  handlers.touchend(ev([], [t(10, 10)], 2700));
+  eq(sent.slice(1).join(' '), [btn(true, 2), btn(false, 2)].join(' '), 'long press = right click, no left click');
+
+  sent.length = 0;
+  handlers.touchstart(ev([t(100, 100), t(200, 100)], undefined, 3000));
+  handlers.touchmove(ev([t(100, 80), t(200, 80)]));
+  handlers.touchend(ev([], [t(100, 80)], 3400));
+  eq(sent.join(' '), hex.enc(I.encodeWheel(0, -80)), 'fingers up = scroll down');
+
+  sent.length = 0;
+  handlers.touchstart(ev([t(100, 100), t(200, 100)], undefined, 4000));
+  handlers.touchend(ev([], [t(100, 100)], 4100));
+  eq(sent.join(' '), [btn(true, 2), btn(false, 2)].join(' '), 'two-finger tap = right click');
+});
+
+await test('phone keyboard: typing, corrections and backspace become text and keys', () => {
+  const sent = [];
+  const channel = { readyState: 'open', send: (d) => sent.push(d) };
+  const on = {};
+  const box = { value: '', dataset: {}, addEventListener: (t, f) => { on[t] = f; }, setSelectionRange() {}, focus() {}, blur() {} };
+  I.attachKeyboard(box, channel);
+  const base = box.value;
+  const type = (v) => { box.value = base + v; on.input(); };
+  const read = () => sent.splice(0).map((d) => d[0] === 13 ? `text:${new TextDecoder().decode(d.slice(3))}` : d[0] === 10 && d[1] ? 'Backspace' : '').filter(Boolean);
+  type('h'); type('hi');
+  eq(read().join(','), 'text:h,text:i', 'letters');
+  type('hk'); eq(read().join(','), 'Backspace,text:k', 'autocorrect replaces the end');
+  type('hk é\n'); eq(read().join(','), 'text: é\n', 'accents and Enter');
+  box.value = base.slice(1); on.input();
+  eq(read().join(','), 'Backspace,Backspace,Backspace,Backspace,Backspace,Backspace', 'backspace past what was typed still reaches the PC');
+  eq(box.value, base, 'box reset');
+  eq(hex.enc(I.encodeText('é\n')), '0d0300c3a90a', 'text layout matches Rust');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

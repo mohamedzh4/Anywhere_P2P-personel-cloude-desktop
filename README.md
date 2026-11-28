@@ -38,7 +38,8 @@ Details: [docs/plan.md](docs/plan.md), [docs/protocol-analysis.md](docs/protocol
 
 | Folder | What |
 |---|---|
-| `host/` | The PC program (Rust). `src/`: `signaling` (meeting point), `pake`, `nostr`, `session` (WebRTC, str0m), `net` (STUN, UPnP, IPv6, port prediction), `source` + `capture_mac`/`capture_x11`/`sck` (screen), `encoder`, `audio`, `input`, `permissions`, `ui` (app window), `status` (its page), `logbook`, `config` |
+| `host/` | The PC program (Rust). `src/`: `signaling` (meeting point), `relay` (TURN logins), `pake`, `nostr`, `session` (WebRTC, str0m), `net` (STUN, UPnP, IPv6, port prediction), `source` + `capture_mac`/`capture_x11`/`sck` (screen), `encoder`, `audio`, `input`, `permissions`, `ui` (app window), `status` (its page), `logbook`, `config` |
+| `relay/` | The shared relay: a small Cloudflare Worker that hands out short TURN logins with limits ([README](relay/README.md)) |
 | `web/` | The browser client, static files for GitHub Pages. `js/`: `app`, `connect`, `pake`, `nostr`, `input`, `stats`. `vendor/`: noble crypto, pinned |
 | `web/test/` | `node test/run.mjs`; `vectors.json` pins Rust and JS crypto to the same bytes |
 | `tools/` | `network_check.py`, `browser_check.html`: what a network allows |
@@ -96,6 +97,9 @@ Repo: https://github.com/mohamedzh4/Everywhere_P2P-personel-cloude-desktop
 | Password handshake, sealing, Nostr events | Done; Rust and JS tests agree byte for byte |
 | Meeting point (relays), WebRTC stream, playout delay 0 | Done; run end to end on one network (41 ms median, see test log) |
 | Paths: LAN, IPv6, STUN, port prediction for strict NATs, UPnP | Done; first test across networks (phone hotspot) under way |
+| One strict side: spraying nearby ports / birthday punching | Done; not yet tried on real strict networks |
+| Phones and tablets: touch like a touch screen (tap, drag, hold = right click, two fingers = scroll), the phone's keyboard (any language), full screen | Done; tested with simulated touches, not yet on a real phone |
+| Both strict: TURN relay on Cloudflare (shared Worker with limits, or your own key) | Done; tested against fakes; the shared Worker is not deployed yet ([relay/](relay/README.md)) |
 | Windows: screen (DXGI, with pointer), input (SendInput), sound (WASAPI) | Done; the exe runs; pointer and window not yet seen on Windows |
 | macOS: screen + sound (ScreenCaptureKit), input (CGEvent), permissions | Done; runs, falls back cleanly without permission; real-screen test pending |
 | Linux X11: screen (with pointer), input (XTest), sound (parec) | Done; builds and passes tests in CI; not yet run on a real Linux desktop. Wayland: later |

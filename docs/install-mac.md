@@ -32,6 +32,25 @@ Open the web page in Chrome or Edge, type the PC code and the password, and
 click **Connect**. Keys follow the Mac's layout: the Windows key on a PC
 keyboard acts as **Command**.
 
+## If both networks are strict
+
+Most connections go direct. When the PC's network and the browser's are both
+"strict" (a new public port for every destination: phone hotspots, many 4G/5G
+networks, some home boxes), no direct path exists. Everywhere tries in order:
+
+1. **Direct** (and, when only one side is strict, extra port guessing, which
+   often gets through).
+2. **The relay**, only when both are strict. In the Everywhere window under
+   **Relay** choose:
+   - **Shared** (default): free, with a monthly limit per PC.
+   - **My Cloudflare**: your own free Cloudflare key, for more use. The
+     **Set up my Cloudflare** button shows the steps.
+   - **Off**.
+
+   The stream stays encrypted end to end; the relay cannot see it.
+3. Or remove the cause: turn on **IPv6** in the home router (the **Router tips**
+   button shows how). IPv6 connects directly even between strict networks.
+
 ## Good to know
 
 - **Stop sharing** in the window turns off access until you click **Start

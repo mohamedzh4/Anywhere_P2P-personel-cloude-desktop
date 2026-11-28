@@ -1,7 +1,7 @@
 // Everywhere web client: the page people open on any laptop.
 
 import { connect, describeNetwork } from './connect.js';
-import { attachInput, enterPlayMode } from './input.js';
+import { attachInput, attachKeyboard, attachTouch, enterPlayMode } from './input.js';
 import { startStats } from './stats.js';
 import { runLoader, startOrbit } from './look.js';
 
@@ -40,29 +40,60 @@ function step(text, bad = false) {
   $('step').classList.toggle('bad', bad);
 }
 
-$('form').addEventListener('submit', async (e) => {
-  e.preventDefault();
+// ---------- "How to fix this" ----------
+// What the last failed try learned: the PC's plan, whether it has a relay.
+let failed = null;
+
+function showFix() {
+  if (!failed) return;
+  const strict = failed.plan === 'strict' || failed.kind === 'norelay';
+  $('fix-title').textContent = strict ? 'Both networks are strict' : 'No direct path between the two networks';
+  $('fix-why').textContent = strict
+    ? 'Your PC\'s network and this one both give a new public port for every destination, so neither side can find the other\'s door. Three ways around it:'
+    : `${failed.network || ''} The PC also tried harder (port guessing), without luck. Three ways around it:`;
+  const ready = failed.relayOk;
+  $('relay-text').textContent = ready
+    ? 'Your PC has a relay ready. The stream then goes through Cloudflare\'s relay server, still encrypted end to end (the relay cannot see it).'
+    : `Your PC has no relay ready${failed.why ? `: ${failed.why}` : ''}. On the PC, in the Everywhere window, under Relay, choose Shared or My Cloudflare.`;
+  $('try-relay').hidden = !ready;
+  $('fix').showModal();
+}
+$('fix-open').onclick = showFix;
+$('fix-close').onclick = () => $('fix').close();
+$('try-relay').onclick = () => { $('fix').close(); start(true); };
+
+async function start(wantRelay) {
   const code = $('code').value, password = $('password').value.trim();
   if (!password) return step('Type the password shown on your PC.', true);
   store.set($('remember').checked ? code.replace(/\D/g, '') : '');
   $('go').disabled = true;
+  $('fix-open').hidden = true;
   orbit.set('connecting');
   dock('Connecting');
+  let session = null;
   try {
-    const session = await connect(code, password, (t) => step(t));
-    $('password').value = '';
+    session = await connect(code, password, (t) => step(t), { wantRelay });
     await play(session);
+    $('password').value = ''; // kept until now, for "Try through the relay"
+    failed = null;
   } catch (err) {
     step(err.message || String(err), true);
     orbit.set('idle');
     dock('Not connected');
+    if (err.kind === 'nopath' || err.kind === 'norelay') {
+      failed = { kind: err.kind, plan: session?.plan, relayOk: err.kind !== 'norelay' && !!session?.relayOk,
+                 why: session?.why || '', network: err.network };
+      $('fix-open').hidden = false;
+      if (session?.plan === 'strict') showFix();
+    }
   } finally {
     $('go').disabled = false;
   }
-});
+}
+$('form').addEventListener('submit', (e) => { e.preventDefault(); start(false); });
 
 // ---------- player ----------
-async function play({ pc, fast, reliable }) {
+async function play({ pc, fast, reliable, plan }) {
   const video = $('video');
   // Take the tracks from the receivers: they exist from the moment the
   // transceivers were added, while `ontrack` already fired during connect()
@@ -76,8 +107,15 @@ async function play({ pc, fast, reliable }) {
 
   try {
     await new Promise((resolve, reject) => {
-      const fail = () => new Error('Your PC answered, but no direct path works between the two networks. ' +
-        describeNetwork(pc.localDescription?.sdp) + ' The window on your PC says more. Try another network.');
+      const fail = () => {
+        const network = describeNetwork(pc.localDescription?.sdp);
+        const e = new Error(plan === 'relay'
+          ? 'The relay did not get through either. Try again, or another network.'
+          : 'Your PC answered, but no direct path works between the two networks. ' + network);
+        e.kind = plan === 'relay' ? 'relayfail' : 'nopath';
+        e.network = network;
+        return e;
+      };
       const t = setTimeout(() => reject(fail()), 25000);
       pc.addEventListener('connectionstatechange', () => {
         if (pc.connectionState === 'connected') { clearTimeout(t); resolve(); }
@@ -99,6 +137,10 @@ async function play({ pc, fast, reliable }) {
   video.play().catch(() => { video.muted = true; video.play(); });
 
   const stopInput = attachInput(video, fast, reliable);
+  const touch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+  $('player').classList.toggle('touch', touch);
+  const stopTouch = attachTouch(video, reliable);
+  const kbd = attachKeyboard($('kbd'), reliable);
   let last = {};
   const stopStats = startStats(pc, (s) => {
     last = s;
@@ -124,11 +166,26 @@ async function play({ pc, fast, reliable }) {
       ? 'Hold Esc to free the mouse'
       : 'Click the picture to control your PC';
   });
+  if (touch) {
+    $('hint').textContent = 'Tap to click · hold to right click · two fingers to scroll';
+    setTimeout(() => { $('hint').textContent = ''; }, 6000);
+  }
+  $('menu').onclick = () => wake();
+  $('keyboard').onclick = () => { if (kbd.isOpen()) kbd.close(); else kbd.open(); wake(); };
 
-  $('fullscreen').onclick = () => enterPlayMode(document.documentElement);
+  $('fullscreen').onclick = async () => {
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
+      return;
+    }
+    if (!(await enterPlayMode(document.documentElement)) && touch) {
+      $('hint').textContent = 'This browser has no full screen. On iPhone: Share > Add to Home Screen, then open it from there.';
+      setTimeout(() => { $('hint').textContent = ''; }, 7000);
+    }
+  };
   $('toggle-stats').onclick = () => { $('stats').hidden = !$('stats').hidden; };
   const end = (msg) => {
-    stopInput(); stopStats();
+    stopInput(); stopStats(); stopTouch(); kbd.close();
     try { pc.close(); } catch (_) {}
     video.srcObject = null;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
