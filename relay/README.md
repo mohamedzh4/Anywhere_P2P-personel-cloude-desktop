@@ -27,17 +27,16 @@ damage. All are in `wrangler.toml`:
 | `PER_PC_MONTH` | 10 | Logins per PC (random id) per month |
 | `PER_PC_DAY` | 3 | Logins per PC per day |
 | `PER_IP_DAY` | 3 | Logins per address per day (stored as a salted hash) |
-| `ALL_DAY` / `ALL_MONTH` | 10 / 150 | Logins for everyone together |
+| `ALL_DAY` / `ALL_MONTH` | 10 / 100 | Logins for everyone together |
 | `TTL_SECONDS` | 3600 | A login works 1 h: the longest a relayed session lasts |
 | `ENABLED` | yes | Anything else switches the shared relay off at once |
 
 The stream is not slowed on the relay: it runs at the PC's normal bitrate (20
-Mbit/s at most by default), so a 1 h session is at most about 9 GB. 150 logins
-a month are then at most about 1,350 GB if every one ran the full hour at full
-rate; Cloudflare's free allowance is 1,000 GB a month at the time of writing
-(then about $0.05 per GB; check [current pricing](https://developers.cloudflare.com/realtime/turn/)).
-Real sessions are mostly shorter and lighter. To stay under the free amount
-even in the worst case, set `ALL_MONTH` to 100. Also set a **billing
+Mbit/s at most by default), so a 1 h session is at most about 9 GB. 100 logins
+a month are then at most about 900 GB even if every one ran the full hour at
+full rate, under Cloudflare's free allowance of 1,000 GB a month at the time of
+writing (then about $0.05 per GB; check [current pricing](https://developers.cloudflare.com/realtime/turn/)).
+Real sessions are mostly shorter and lighter. Also set a **billing
 notification** in the Cloudflare dashboard. `ENABLED = "no"` and a redeploy
 stops the shared relay at once.
 

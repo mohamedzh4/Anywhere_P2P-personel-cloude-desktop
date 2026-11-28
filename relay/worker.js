@@ -52,7 +52,7 @@ export default {
       [`pcday:${id}:${day}`, num(env, 'PER_PC_DAY', 3), 'This PC used its shared relay sessions for today. Try tomorrow.'],
       [`ip:${ip}:${day}`, num(env, 'PER_IP_DAY', 3), 'Too many shared relay sessions from this address today.'],
       [`all:${day}`, num(env, 'ALL_DAY', 10), `The shared relay is full today. ${own}`],
-      [`all:${month}`, num(env, 'ALL_MONTH', 150), `The shared relay is full this month. ${own}`],
+      [`all:${month}`, num(env, 'ALL_MONTH', 100), `The shared relay is full this month. ${own}`],
     ];
     const keys = limits.map((l) => l[0]);
     const { results } = await env.DB.prepare(`SELECT k, n FROM uses WHERE k IN (${keys.map(() => '?').join(',')})`)

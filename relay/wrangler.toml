@@ -22,7 +22,7 @@ PER_PC_MONTH = "10"
 PER_PC_DAY = "3"
 PER_IP_DAY = "3"
 ALL_DAY = "10"
-ALL_MONTH = "150"
+ALL_MONTH = "100"
 
 # Secrets (never in this file): TURN_KEY_ID, TURN_KEY_API_TOKEN, SALT.
 # Set each with `npx wrangler secret put NAME`.
