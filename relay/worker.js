@@ -74,7 +74,7 @@ export default {
       headers: { Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ ttl }),
     });
-    if (!r.ok) return reply(502, { message: 'Cloudflare did not give a relay login.' });
+    if (!r.ok) return reply(502, { message: `Cloudflare did not give a relay login (${r.status}).` });
     const iceServers = cleanServers(await r.json());
     return reply(200, {
       iceServers,

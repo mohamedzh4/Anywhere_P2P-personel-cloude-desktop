@@ -18,9 +18,9 @@ use serde_json::{json, Value};
 
 use crate::config::Config;
 
-/// The shared relay (see relay/README.md). Empty until it is deployed; then
-/// only "own" works and the window says so.
-pub const SHARED_RELAY_URL: &str = "";
+/// The shared relay (see relay/README.md). A config's `relay_url` can point
+/// elsewhere.
+pub const SHARED_RELAY_URL: &str = "https://everywhere-relay.everywhere-p2p.workers.dev";
 
 /// Logins for the browser, plus what the window shows.
 pub struct Relay {

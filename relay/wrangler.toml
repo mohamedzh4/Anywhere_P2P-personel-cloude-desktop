@@ -7,7 +7,7 @@ compatibility_date = "2025-09-01"
 binding = "DB"
 database_name = "everywhere-relay"
 # From `npx wrangler d1 create everywhere-relay`:
-database_id = "PUT-THE-DATABASE-ID-HERE"
+database_id = "d5bf44b7-c675-4713-93f1-e82aefdbf613"
 
 [triggers]
 crons = ["17 3 * * *"]

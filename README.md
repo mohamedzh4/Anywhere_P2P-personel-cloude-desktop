@@ -99,7 +99,7 @@ Repo: https://github.com/mohamedzh4/Everywhere_P2P-personel-cloude-desktop
 | Paths: LAN, IPv6, STUN, port prediction for strict NATs, UPnP | Done; first test across networks (phone hotspot) under way |
 | One strict side: spraying nearby ports / birthday punching | Done; not yet tried on real strict networks |
 | Phones and tablets: touch like a touch screen (tap, drag, hold = right click, two fingers = scroll), the phone's keyboard (any language), full screen | Done; tested with simulated touches, not yet on a real phone |
-| Both strict: TURN relay on Cloudflare (shared Worker with limits, or your own key) | Done; tested against fakes; the shared Worker is not deployed yet ([relay/](relay/README.md)) |
+| Both strict: TURN relay on Cloudflare (shared Worker with limits, or your own key) | Done; shared Worker deployed ([relay/](relay/README.md)); not yet tested between two strict networks |
 | Windows: screen (DXGI, with pointer), input (SendInput), sound (WASAPI) | Done; the exe runs; pointer and window not yet seen on Windows |
 | macOS: screen + sound (ScreenCaptureKit), input (CGEvent), permissions | Done; runs, falls back cleanly without permission; real-screen test pending |
 | Linux X11: screen (with pointer), input (XTest), sound (parec) | Done; builds and passes tests in CI; not yet run on a real Linux desktop. Wayland: later |
