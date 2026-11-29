@@ -106,3 +106,10 @@ Repo: https://github.com/mohamedzh4/Everywhere_P2P-personel-cloude-desktop
 | App window (glass), stop/start sharing, activity log | Done (WebView2 / WKWebView; Linux opens the browser) |
 | Adaptive bitrate, rate limits on wrong passwords | Done |
 | Hardware encoding (NVENC/AMF/QSV/VideoToolbox/VAAPI), gamepad, Wayland, signing | Next |
+
+## Privacy, terms and licences
+
+What Anywhere does with data, the terms of use and the licences of what it
+includes: [Privacy](web/privacy.html), [Terms](web/terms.html),
+[Licences](web/licenses.html) (published on the website next to the app).
+The code is under the [MIT licence](LICENSE).

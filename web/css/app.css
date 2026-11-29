@@ -301,3 +301,11 @@ button { font: inherit; cursor: pointer; }
   font-size: 11px; letter-spacing: 0; vertical-align: 1px; }
 .go.plain { margin-top: 8px; background: transparent; border: 1px solid var(--hair); }
 @media (max-width: 480px) { #fix { padding: 22px 16px 16px; } }
+
+/* Keyboard focus: always visible (the field rules above would otherwise hide it). */
+.panel input[type=text]:focus-visible, .panel input[type=password]:focus-visible {
+  border-bottom-color: var(--ink); box-shadow: 0 2px 0 var(--ink);
+}
+.check input:focus-visible, .notes a:focus-visible, .fixlink:focus-visible, dialog a:focus-visible, dialog summary:focus-visible {
+  outline: 2px solid var(--ink); outline-offset: 2px;
+}

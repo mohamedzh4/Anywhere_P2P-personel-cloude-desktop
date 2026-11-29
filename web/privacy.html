@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy · Anywhere</title>
+<meta name="description" content="What Anywhere does with data: what stays on your PC, what passes through other services, and how to delete it.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/legal.css">
+</head>
+<body>
+<main>
+<div class="top">
+  <a class="mark" href="./" aria-label="Anywhere home"><span class="a">Any</span><span class="b">Where</span></a>
+  <nav aria-label="Legal"><a href="privacy.html" aria-current="page">Privacy</a><a href="terms.html">Terms</a><a href="licenses.html">Licences</a></nav>
+</div>
+
+<h1>Privacy</h1>
+<p class="date">Last updated: 29 November 2026</p>
+
+<p>Anywhere lets you use your own computer from a browser. It has no accounts, no ads, no analytics and
+no tracking. It does not sell or share data. This page lists every place data goes, in plain words.</p>
+
+<h2>Who runs it</h2>
+<p>Anywhere is a free, open-source project maintained by the GitHub user
+<a href="https://github.com/mohamedzh4">mohamedzh4</a>, reachable at <a href="mailto:mohammezahar101@gmail.com">mohammezahar101@gmail.com</a>.</p>
+
+<h2>The short version</h2>
+<ul>
+  <li>Your <b>password never leaves your browser</b>. The PC checks it with a password handshake (a PAKE), so neither the
+    password nor anything that would reveal it is sent.</li>
+  <li>The <b>screen, sound, mouse and keyboard</b> stream is encrypted between your browser and your PC. Nobody in
+    between can read it, including the relay when one is used.</li>
+  <li>Your <b>settings stay on your PC</b>. The maintainer never receives them.</li>
+  <li>Like every internet connection, the services listed below see <b>IP addresses</b> while they do their job.</li>
+</ul>
+
+<h2>On your PC (the Anywhere app)</h2>
+<p>The app keeps, only on your PC: the PC code, the password, your settings (including your Cloudflare key if you
+save one) and an activity log. They are in a folder only your user account can read:</p>
+<ul>
+  <li>Windows: <code>%APPDATA%\Anywhere\</code></li>
+  <li>Mac: <code>~/Library/Application Support/Anywhere/</code></li>
+  <li>Linux: <code>~/.config/anywhere/</code></li>
+</ul>
+<p>The app also:</p>
+<ul>
+  <li>asks your <b>home router</b> to open a port for each session (UPnP, which you can turn off in the settings);</li>
+  <li>asks <b>GitHub</b> about every 6 hours whether a newer version exists (GitHub sees your IP address);</li>
+  <li>needs <b>Screen Recording</b> and <b>Accessibility</b> permissions on a Mac, only to show the screen and move the mouse
+    for the browser you connected yourself.</li>
+</ul>
+
+<h2>In the browser (this website)</h2>
+<ul>
+  <li><b>No cookies.</b> The site sets none and loads nothing from other websites (no fonts, scripts or trackers).</li>
+  <li>If you tick <b>Remember the PC code</b>, the code (never the password) is kept in this browser's local storage.
+    Untick it, or clear the site's data, to remove it.</li>
+  <li>A small flag in session storage skips the opening animation on reload. It is deleted when you close the tab.</li>
+  <li>The site is hosted on <b>GitHub Pages</b>, which receives your IP address when you open it
+    (<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>).</li>
+</ul>
+
+<h2>Services used to connect</h2>
+<table>
+  <thead><tr><th scope="col">Service</th><th scope="col">Why</th><th scope="col">What it sees</th></tr></thead>
+  <tbody>
+    <tr><td>Public Nostr relays (relay.damus.io, nos.lol, relay.primal.net, nostr.mom, relay.nostr.band)</td>
+      <td>The meeting point: the browser and the PC find each other there</td>
+      <td>Short encrypted messages, a one-way hash of the PC code, temporary random keys, timing and IP addresses.
+        Not the password, not the stream.</td></tr>
+    <tr><td>STUN servers (Google, Cloudflare)</td><td>Tell each side its public address</td><td>IP addresses and ports</td></tr>
+    <tr><td>Your PC and your browser</td><td>The direct connection</td><td>Each other's IP addresses (sent encrypted)</td></tr>
+  </tbody>
+</table>
+<p class="small">These services are run by other organisations under their own policies. Anywhere sends them only what is
+needed to connect.</p>
+
+<h2>The relay (only if you choose it)</h2>
+<p>When two networks cannot connect directly and a relay is chosen in the Anywhere window, the encrypted stream passes through
+a Cloudflare relay server. The relay passes the stream on but cannot read it.</p>
+<ul>
+  <li><b>My Cloudflare</b>: your PC uses your own Cloudflare account and key. The maintainer is not involved.</li>
+  <li><b>Shared</b>: your PC asks the maintainer's small service on Cloudflare for a relay login. It sends a <b>random id</b>
+    made by your PC (not linked to you) and the app version. To enforce the free limits, the service counts uses per id
+    and per day, and per IP address as a <b>salted one-way hash</b>; the IP address itself is not stored. These
+    counters are <b>deleted automatically after 40 days</b>. Cloudflare processes the requests
+    (<a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>).</li>
+</ul>
+
+<h2>What is never collected</h2>
+<p>Names, email addresses, accounts, payment details, contacts, location, the contents of your screen or what you type.
+There is no advertising and no profiling.</p>
+
+<h2>Children</h2>
+<p>Anywhere is not meant for children under 13 (under 16 in the European Union) and does not knowingly collect data from
+them. It has no accounts, so it asks no one for their age.</p>
+
+<h2>How to delete your data</h2>
+<ul>
+  <li><b>On the PC:</b> quit Anywhere and delete its folder (see above), then the app. That removes everything it stored.</li>
+  <li><b>In the browser:</b> untick <b>Remember the PC code</b>, or clear this site's data in the browser settings.</li>
+  <li><b>Shared relay counters:</b> they disappear by themselves after 40 days. To remove them sooner, email
+    <a href="mailto:mohammezahar101@gmail.com">mohammezahar101@gmail.com</a> with your PC's <code>relay_id</code> (in the <code>config.json</code> file in the folder above).
+    No other details are needed.</li>
+  <li><b>Other services</b> (GitHub, Nostr relays, STUN, Cloudflare) keep their own logs under their own policies.</li>
+</ul>
+
+<h2>Your rights</h2>
+<p>Depending on where you live (for example under the EU's GDPR) you can ask what data about you is held, and ask to have it
+corrected or deleted. Since Anywhere's maintainer holds no personal data beyond the anonymous relay counters above,
+most requests are answered by the deletion steps above. You can also complain to your data protection authority.</p>
+
+<h2>Changes</h2>
+<p>If this page changes, the date at the top changes too. The full history is public in the
+<a href="https://github.com/mohamedzh4/Everywhere_P2P-personel-cloude-desktop/commits/main/web/privacy.html">project's code</a>.</p>
+
+<h2 id="contact">Contact</h2>
+<p>For privacy questions and requests, email <a href="mailto:mohammezahar101@gmail.com">mohammezahar101@gmail.com</a>. For bugs and ideas, open an issue at
+<a href="https://github.com/mohamedzh4/Everywhere_P2P-personel-cloude-desktop/issues">the project's GitHub page</a>; issues are public, so do
+not put personal data in them.</p>
+</main>
+</body>
+</html>

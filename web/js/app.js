@@ -54,7 +54,7 @@ function showFix() {
   const ready = failed.relayOk;
   $('relay-text').textContent = ready
     ? 'Your PC has a relay ready. The stream then goes through Cloudflare\'s relay server, still encrypted end to end (the relay cannot see it).'
-    : `Your PC has no relay ready${failed.why ? `: ${failed.why}` : ''}. On the PC, in the Anywhere window, under Relay, choose Shared or My Cloudflare.`;
+    : `Your PC has no relay ready${failed.why ? `: ${failed.why}` : ''}. On the PC, in the Anywhere window, click Stop sharing, then under Connection choose Shared or My Cloudflare.`;
   $('try-relay').hidden = !ready;
   $('fix').showModal();
 }

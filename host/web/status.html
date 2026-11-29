@@ -8,10 +8,10 @@
 <style>
   @font-face { font-family: "Figtree"; src: url("/figtree.woff2") format("woff2-variations"); font-weight: 300 900; }
   :root {
-    --bg: #e9e3e3; --ink: #1d1d1f; --mute: #6e6e73; --hair: rgba(60, 60, 67, .14);
+    --bg: #e9e3e3; --ink: #1d1d1f; --mute: #55555a; --hair: rgba(60, 60, 67, .14);
     --wine: #7f1416; --slate: #636c88;
-    /* Apple system colours */
-    --blue: #007aff; --red: #dc463c; --green: #34c759; --fill: rgba(120, 120, 128, .14); --fill-hover: rgba(120, 120, 128, .22);
+    /* Text colours keep at least 4.5:1 contrast on the glass, also over the red glow */
+    --blue: #0056bd; --blue-fill: #0056bd; --red: #b02a22; --green: #186c2f; --fill: rgba(120, 120, 128, .14); --fill-hover: rgba(120, 120, 128, .22);
     --glow-a: rgba(130, 22, 28, .42); --glow-b: rgba(0, 0, 0, .55); --glow-c: rgba(85, 12, 16, .30);
     --g-top: rgba(255, 255, 255, .50); --g-bot: rgba(255, 255, 255, .20);
     --rim-a: rgba(255, 255, 255, .95); --rim-b: rgba(255, 255, 255, .18);
@@ -23,9 +23,9 @@
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #0a0405; --ink: #f5f5f7; --mute: #98989d; --hair: rgba(235, 235, 245, .12);
+      --bg: #0a0405; --ink: #f5f5f7; --mute: #a3a3a8; --hair: rgba(235, 235, 245, .12);
       --wine: #b4383b; --slate: #8d97b8;
-      --blue: #0a84ff; --red: #e25a51; --green: #30d158; --fill: rgba(120, 120, 128, .26); --fill-hover: rgba(120, 120, 128, .36);
+      --blue: #5aa7ff; --blue-fill: #1f6fd1; --red: #f27d75; --green: #30d158; --fill: rgba(120, 120, 128, .26); --fill-hover: rgba(120, 120, 128, .36);
       --glow-a: rgba(118, 20, 26, .46); --glow-b: rgba(0, 0, 0, .85); --glow-c: rgba(72, 10, 14, .40);
       --g-top: rgba(255, 255, 255, .12); --g-bot: rgba(255, 255, 255, .04);
       --rim-a: rgba(255, 255, 255, .36); --rim-b: rgba(255, 255, 255, .05);
@@ -135,8 +135,8 @@
   .btn:hover { background: var(--fill-hover); }
   .btn:active { transform: scale(.97); opacity: .85; }
   .btn:focus-visible { outline: 3px solid color-mix(in srgb, var(--blue) 45%, transparent); outline-offset: 1px; }
-  .btn.filled { background: var(--blue); color: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .12), inset 0 1px 0 rgba(255, 255, 255, .18); }
-  .btn.filled:hover { filter: brightness(1.08); background: var(--blue); }
+  .btn.filled { background: var(--blue-fill); color: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .12), inset 0 1px 0 rgba(255, 255, 255, .18); }
+  .btn.filled:hover { filter: brightness(1.08); background: var(--blue-fill); }
   .btn.red { color: var(--red); background: color-mix(in srgb, var(--red) 13%, transparent); }
   .btn.red:hover { background: color-mix(in srgb, var(--red) 20%, transparent); }
   .btn.plain { background: transparent; padding: 0 6px; }
@@ -165,6 +165,7 @@
     font: 11.5px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; }
   footer { position: relative; z-index: 1; padding: 10px 20px 22px; max-width: 560px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
   footer p { margin: 0; font-size: 12px; color: var(--mute); flex: 1 1 220px; }
+  footer .legal { flex: 0 1 auto; } footer .legal a { color: inherit; }
   /* Apple-style alert */
   .scrim { position: fixed; inset: 0; z-index: 8; display: grid; place-items: center; padding: 24px;
     background: rgba(0, 0, 0, .22); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .18s, visibility .18s; }
@@ -299,6 +300,9 @@
 
 <footer>
   <p id="closing">Leave this running while you are away.</p>
+  <p class="legal"><a href="#" data-open="https://mohamedzh4.github.io/Everywhere_P2P-personel-cloude-desktop/privacy.html">Privacy</a> ·
+    <a href="#" data-open="https://mohamedzh4.github.io/Everywhere_P2P-personel-cloude-desktop/terms.html">Terms</a> ·
+    <a href="#" data-open="https://mohamedzh4.github.io/Everywhere_P2P-personel-cloude-desktop/licenses.html">Licences</a></p>
   <button class="btn plain" id="newpw" style="color:var(--red)">New password</button>
 </footer>
 <div class="dock glass" id="dock">
@@ -331,12 +335,12 @@
 <div class="scrim" id="sheet-cf" role="dialog" aria-modal="true" aria-labelledby="cf-title">
   <div class="sheet glass">
     <h3 id="cf-title">Your own Cloudflare relay (free)</h3>
-    <p>For when the shared relay's monthly limit is not enough. Cloudflare gives about 1,000 GB a month free: hundreds of hours. Your key stays on this PC.</p>
+    <p>For when the shared relay's monthly limit is not enough. Cloudflare gives about 1,000 GB a month free (hundreds of hours); beyond that Cloudflare may bill your account. Your key is saved only on this PC, and only once Cloudflare accepts it.</p>
     <ol>
-      <li>Make a free account at <a href="#" data-open="https://dash.cloudflare.com/sign-up">dash.cloudflare.com</a> (no card needed for this).</li>
+      <li>Make a free account at <a href="#" data-open="https://dash.cloudflare.com/sign-up">dash.cloudflare.com</a>.</li>
       <li>In the dashboard open <b>Realtime</b> (once called Calls), then <b>TURN Server</b>, and click <b>Create</b>. Give it a name, such as Anywhere.</li>
       <li>Cloudflare shows a <b>Turn Token ID</b> and an <b>API Token</b>. Copy both below; the API token is shown only once.</li>
-      <li>Click <b>Save</b>, then <b>Test</b>. "Your Cloudflare key works" means the relay is ready.</li>
+      <li>Click <b>Save</b>. Anywhere checks the key with Cloudflare and keeps it only if it works.</li>
     </ol>
     <label>Turn Token ID<input id="cf-key" autocomplete="off" spellcheck="false" placeholder="e.g. 4f1c…"></label>
     <label>API Token<input id="cf-token" type="password" autocomplete="off" spellcheck="false" placeholder="paste it here"></label>
@@ -550,7 +554,7 @@ async function refresh() {
     rs.textContent = (r.why || 'Not ready.').replace(/^./, (c) => c.toUpperCase()) + '.';
   } else {
     rs.className = '';
-    rs.textContent = (r.mode === 'own' ? `Your Cloudflare key ${r.key_id} is saved.` : 'Ready: shared relay, free with a monthly limit per PC.')
+    rs.textContent = (r.mode === 'own' ? `Your Cloudflare key ${r.key_id} is saved.` : 'Ready: shared relay, free with a monthly limit per PC (counted with a random id; see Privacy).')
       + (r.note ? ` Last: ${r.note}.` : '');
   }
 

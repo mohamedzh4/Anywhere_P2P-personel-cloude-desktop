@@ -1,0 +1,24 @@
+/* Privacy, terms and licences pages: plain, readable, same fonts and colours
+   as the site. */
+@font-face { font-family: "Figtree"; src: url("../vendor/fonts/figtree-latin-wght-normal.woff2") format("woff2"); font-weight: 300 900; }
+:root { --bg: #f4f1f1; --ink: #1d1d1f; --mute: #56565b; --hair: rgba(60, 60, 67, .18); --link: #0058c7; color-scheme: light; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0d0809; --ink: #f2f2f4; --mute: #b3b3b8; --hair: rgba(235, 235, 245, .16); --link: #6cb2ff; color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.6 "Figtree", -apple-system, "Segoe UI", system-ui, sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; }
+.top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--hair); margin-bottom: 28px; }
+.mark { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink); text-decoration: none; }
+.mark .a { font-weight: 300; } .mark .b { font-weight: 650; }
+nav a { margin-left: 14px; font-size: 14px; }
+h1 { font-size: 30px; font-weight: 500; line-height: 1.2; margin: 0 0 6px; }
+h2 { font-size: 19px; font-weight: 600; margin: 32px 0 8px; }
+p, li { color: var(--ink); }
+.date, .small { color: var(--mute); font-size: 14px; }
+a { color: var(--link); }
+a:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; border-radius: 2px; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--hair); }
+th { font-weight: 600; }
+code { font: 14px ui-monospace, "SF Mono", Menlo, Consolas, monospace; }

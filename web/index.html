@@ -29,7 +29,7 @@
 
 <main id="connect">
   <h1 class="headline">Your own PC,<br>in this browser</h1>
-  <p class="lede">Type the code and password shown by Anywhere on your PC. Nothing is installed or saved here; the stream goes straight to your PC, encrypted.</p>
+  <p class="lede">Type the code and password shown by Anywhere on your PC. Nothing is installed here, and nothing is saved unless you tick Remember. The stream is encrypted between this browser and your PC.</p>
   <p class="warn" id="compat" hidden></p>
 
   <div class="stage">
@@ -56,9 +56,10 @@
   </div>
 
   <section class="notes">
-    <div><h2><span class="sq pc"></span> Your PC</h2><p>Runs Anywhere and checks the password itself. No server in between, no account.</p></div>
+    <div><h2><span class="sq pc"></span> Your PC</h2><p>Runs Anywhere and checks the password itself; the password is never sent. No account.</p></div>
     <div><h2><span class="sq web"></span> This browser</h2><p>Chrome or Edge work best. Full screen sends Esc and Alt+Tab to your PC; hold Esc to leave.</p></div>
-    <div><h2>Open source</h2><p><a href="https://github.com/mohamedzh4/Everywhere_P2P-personel-cloude-desktop" target="_blank" rel="noopener">Code, downloads and how it works</a></p></div>
+    <div><h2>Open source</h2><p><a href="https://github.com/mohamedzh4/Everywhere_P2P-personel-cloude-desktop" target="_blank" rel="noopener">Code, downloads and how it works</a><br>
+      <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="licenses.html">Licences</a></p></div>
   </section>
 </main>
 
@@ -90,9 +91,9 @@
       <li>Make a free account at <a href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">dash.cloudflare.com</a>.</li>
       <li>Open <b>Realtime</b> (once called Calls) &gt; <b>TURN Server</b> &gt; <b>Create</b>, and give it a name.</li>
       <li>Copy the <b>Turn Token ID</b> and the <b>API Token</b> it shows (the token is shown only once).</li>
-      <li>On the PC, in the Anywhere window, under <b>Relay</b>, choose <b>My Cloudflare</b>, paste both, then <b>Save</b> and <b>Test</b>.</li>
+      <li>On the PC, in the Anywhere window, click <b>Stop sharing</b>, then under <b>Connection</b> choose <b>My Cloudflare</b>, paste both and <b>Save</b>.</li>
     </ol>
-    <p class="small">Cloudflare's free allowance is about 1,000 GB a month: hundreds of hours of streaming.</p>
+    <p class="small">Cloudflare's free allowance is about 1,000 GB a month (hundreds of hours of streaming); beyond it Cloudflare may bill your account. See <a href="terms.html">Terms</a>.</p>
   </details>
 
   <button type="button" class="go plain" id="fix-close">Close</button>
