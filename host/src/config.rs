@@ -32,8 +32,9 @@ pub struct Config {
     pub source: String,
     /// The web client people open on the laptop (GitHub Pages of the repo).
     pub web_url: String,
-    /// When both networks are strict, a relay carries the stream (only then):
-    /// "shared" (Everywhere's, with limits), "own" (your Cloudflare key) or "off".
+    /// When no direct path works, a relay can carry the stream: "off" (direct
+    /// only, the default and the state at every start), "own" (your
+    /// Cloudflare key) or "shared" (Everywhere's, with limits).
     pub relay: String,
     /// The shared relay's address; empty: the one built in (relay::SHARED_RELAY_URL).
     pub relay_url: String,
@@ -59,7 +60,7 @@ impl Default for Config {
             status_port: 47800,
             source: "screen".into(),
             web_url: DEFAULT_WEB_URL.into(),
-            relay: "shared".into(),
+            relay: "off".into(),
             relay_url: String::new(),
             relay_id: hex::encode(random_bytes::<16>()),
             cf_turn_key_id: String::new(),

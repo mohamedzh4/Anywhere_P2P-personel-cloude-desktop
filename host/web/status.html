@@ -83,6 +83,17 @@
   .ver { color: var(--mute); letter-spacing: .02em; text-transform: none; font-family: var(--ui); }
   main { position: relative; z-index: 1; padding: 12px 10px 8px; max-width: 560px; margin: 0 auto; display: grid; gap: 12px; }
   .card { padding: 18px; }
+  /* Start / Stop sharing: always in reach at the bottom of the window */
+  .dock { position: sticky; bottom: 0; z-index: 3; margin: 0 10px 10px; padding: 10px; border-radius: 16px; max-width: 540px; }
+  @media (min-width: 580px) { .dock { margin: 0 auto 10px; } }
+  /* The status lives in the top card while sharing is off and in the card
+     with the PC code and password while sharing; it moves between them as a
+     drop. */
+  .slot:has(#state) { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--hair); }
+  .slot #state .sub { margin-bottom: 0; }
+  .drop { position: fixed; z-index: 20; margin: 0; padding: 12px 14px; border-radius: 20px; pointer-events: none;
+    transform-origin: 0 0; will-change: transform, border-radius; }
+  .drop .sub { margin-bottom: 0; }
   h2 { margin: 0 0 12px; font: 600 12px/1 var(--ui); letter-spacing: .02em; color: var(--mute); }
   .sq { display: inline-block; width: 9px; height: 9px; flex: none; border-radius: 2px; }
   .sq.pc { background: var(--wine); } .sq.web { background: var(--slate); }
@@ -169,6 +180,7 @@
   /* segmented control */
   .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 2px; border-radius: 9px; background: var(--fill); margin: 4px 0 12px; }
   .seg button { appearance: none; border: 0; height: 28px; border-radius: 7px; background: transparent; color: var(--ink); font: 500 13px/1 var(--ui); cursor: pointer; }
+  .seg button:disabled, .btn:disabled { opacity: .45; cursor: not-allowed; }
   .seg button[aria-checked="true"] { background: var(--g-top); box-shadow: 0 1px 3px rgba(0, 0, 0, .14), inset 0 0 0 .5px var(--hair); font-weight: 600; }
   @media (prefers-color-scheme: dark) { .seg button[aria-checked="true"] { background: rgba(255, 255, 255, .16); } }
   #relay-state { font-size: 13.5px; margin-bottom: 12px; }
@@ -192,7 +204,7 @@
   .sheet input:focus { outline: 3px solid color-mix(in srgb, var(--blue) 40%, transparent); }
   .sheet .row { justify-content: flex-end; margin-top: 12px; }
   #cf-result { font: 500 13px/1.4 var(--ui); min-height: 18px; }
-  .toast { position: fixed; z-index: 9; left: 50%; bottom: 20px; transform: translate(-50%, 8px); padding: 9px 16px; border-radius: 999px;
+  .toast { position: fixed; z-index: 9; left: 50%; bottom: 84px; transform: translate(-50%, 8px); padding: 9px 16px; border-radius: 999px;
     font: 590 13px/1 var(--ui); opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; }
   .toast.on { opacity: 1; transform: translate(-50%, 0); }
 </style>
@@ -203,16 +215,28 @@
 <header class="glass"><div class="mark"><span class="a">Every</span><span class="b">Where</span></div><span class="ver" id="ver"></span></header>
 
 <main>
-  <section class="glass card" id="state-card">
-    <div id="state" class="waiting">
-      <div class="state"><i class="sq pc"></i><div class="wire"></div><i class="sq web"></i></div>
-      <p class="headline" id="headline">Starting…</p>
-      <div class="sub" id="subline">&nbsp;</div>
+  <section class="glass card" id="update-card" hidden>
+    <h2>Update</h2>
+    <p id="update-text" style="margin:0 0 10px"></p>
+    <button class="btn filled" id="update-go">Update now</button>
+  </section>
+  <section class="glass card" id="relay-card">
+    <div class="slot" id="slot-top">
+      <div id="state" class="waiting">
+        <div class="state"><i class="sq pc"></i><div class="wire"></div><i class="sq web"></i></div>
+        <p class="headline" id="headline">Starting…</p>
+        <div class="sub" id="subline">&nbsp;</div>
+      </div>
     </div>
-    <button class="btn lg red" id="share">
-      <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="2"/></svg>
-      <span>Stop sharing</span>
-    </button>
+    <h2>Connection</h2>
+    <p class="sub" style="margin-bottom:10px">Most connections go direct. Strict networks (phone hotspots, many 4G/5G and some home
+      boxes) may need a relay when no direct path works. The stream stays encrypted end to end.</p>
+    <div class="seg" role="radiogroup" aria-label="Relay" id="relay-seg">
+      <button role="radio" data-mode="off">Direct</button><button role="radio" data-mode="own">My Cloudflare</button><button role="radio" data-mode="shared">Shared</button>
+    </div>
+    <div id="relay-state" class="mute">…</div>
+    <p class="sub" id="relay-lock" style="margin:6px 0 0">Stop sharing to change the connection.</p>
+    <div class="row"><button class="btn" id="tips-ipv6">Router tips (IPv6)</button><button class="btn" id="setup-cf">Set up my Cloudflare</button></div>
   </section>
 
   <section class="glass card" id="session" hidden>
@@ -229,20 +253,24 @@
   </section>
 
   <section class="glass card" id="connect-info">
-    <h2>To use this PC from another computer</h2>
+    <div class="slot" id="slot-info"></div>
     <div class="field">
-      <div class="label">1 · Open this page</div>
-      <div class="link" id="url">…</div>
-      <div class="row"><button class="btn filled" id="open">Open</button><button class="btn" id="copy-url">Copy link</button></div>
-    </div>
-    <div class="field">
-      <div class="label"><i class="sq pc"></i>2 · PC code</div>
+      <div class="label"><i class="sq pc"></i>PC code</div>
       <div class="big" id="code">…</div>
     </div>
     <div class="field">
-      <div class="label"><i class="sq web"></i>3 · Password</div>
+      <div class="label"><i class="sq web"></i>Password</div>
       <div class="big" id="pw">••••-••••-••••</div>
       <div class="row"><button class="btn" id="show">Show</button><button class="btn" id="copy-pw">Copy</button></div>
+    </div>
+  </section>
+
+  <section class="glass card" id="link-info">
+    <h2>To use this PC from another computer</h2>
+    <div class="field">
+      <div class="label">Open this page</div>
+      <div class="link" id="url">…</div>
+      <div class="row"><button class="btn filled" id="open">Open</button><button class="btn" id="copy-url">Copy link</button></div>
     </div>
   </section>
 
@@ -256,16 +284,6 @@
     </div>
   </section>
 
-  <section class="glass card" id="relay-card">
-    <h2>Relay · when both networks are strict</h2>
-    <p class="sub" style="margin-bottom:10px">Most connections go direct. Only when both networks are strict (phone hotspots, many 4G/5G and
-      some home boxes) does the stream need a relay. It stays encrypted end to end.</p>
-    <div class="seg" role="radiogroup" aria-label="Relay" id="relay-seg">
-      <button role="radio" data-mode="shared">Shared</button><button role="radio" data-mode="own">My Cloudflare</button><button role="radio" data-mode="off">Off</button>
-    </div>
-    <div id="relay-state" class="mute">…</div>
-    <div class="row"><button class="btn" id="tips-ipv6">Router tips (IPv6)</button><button class="btn" id="setup-cf">Set up my Cloudflare</button></div>
-  </section>
 
   <section class="glass card">
     <details id="details">
@@ -276,10 +294,17 @@
   </section>
 </main>
 
+
 <footer>
   <p id="closing">Leave this running while you are away.</p>
   <button class="btn plain" id="newpw" style="color:var(--red)">New password</button>
 </footer>
+<div class="dock glass" id="dock">
+  <button class="btn lg filled" id="share" data-paused="true">
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L5.9 2.7a.6.6 0 0 0-.9.5z"/></svg>
+    <span>Start sharing</span>
+  </button>
+</div>
 <div class="toast glass" id="toast"></div>
 <div class="scrim" id="scrim" role="dialog" aria-modal="true" aria-labelledby="a-title">
   <div class="alert glass"><div class="body"><h3 id="a-title"></h3><p id="a-text"></p></div>
@@ -354,15 +379,76 @@ const dur = (s) => s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${M
 const STOP = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="2"/></svg><span>Stop sharing</span>';
 const START = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L5.9 2.7a.6.6 0 0 0-.9.5z"/></svg><span>Start sharing</span>';
 
+// ---- the status drop: top card while sharing is off, bottom bar while on ----
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function placeState(paused) {
+  const st = $('state');
+  const dest = paused ? $('slot-top') : $('slot-info');
+  if (st.parentElement === dest) return;
+  // A quick second change: drop the one still in flight.
+  document.querySelectorAll('.drop').forEach((d) => d.remove());
+  st.getAnimations().forEach((a) => a.cancel());
+  st.style.opacity = '';
+  const from = st.parentElement;
+  const fromCard = from.closest('.glass'), toCard = dest.closest('.glass');
+  // Where things are now (first) …
+  const F = st.getBoundingClientRect();
+  const fromH = fromCard.offsetHeight, toH = toCard.offsetHeight;
+  const first = !placeState.done; placeState.done = true;
+  dest.append(st);
+  if (first || reduced || !F.width) return;
+  // … and where they end up (last).
+  const L = st.getBoundingClientRect();
+  const fromH2 = fromCard.offsetHeight, toH2 = toCard.offsetHeight;
+  const pad = [14, 12];
+  const drop = st.cloneNode(true);
+  drop.removeAttribute('id'); drop.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+  drop.classList.add('drop', 'glass');
+  Object.assign(drop.style, { left: `${F.left - pad[0]}px`, top: `${F.top - pad[1]}px`, width: `${F.width + 2 * pad[0]}px` });
+  document.body.append(drop);
+  const D = drop.getBoundingClientRect();
+  const dx = (L.left - pad[0]) - D.left, dy = (L.top - pad[1]) - D.top;
+  const sx = (L.width + 2 * pad[0]) / D.width, sy = (L.height + 2 * pad[1]) / D.height;
+  const t = 820;
+  st.style.opacity = '0';
+  // The drop: pinches off, stretches along the way, splats, settles.
+  drop.animate([
+    { transform: 'translate(0,0) scale(1,1)', borderRadius: '20px', offset: 0 },
+    { transform: 'translate(0,0) scale(.96,1.05)', borderRadius: '26px', offset: .14 },
+    { transform: `translate(${dx * .5}px,${dy * .5}px) scale(${(1 + sx) / 2 * .84},${(1 + sy) / 2 * 1.16})`, borderRadius: '48px', offset: .5 },
+    { transform: `translate(${dx}px,${dy}px) scale(${sx * 1.05},${sy * .9})`, borderRadius: '24px', offset: .8 },
+    { transform: `translate(${dx}px,${dy}px) scale(${sx * .99},${sy * 1.02})`, borderRadius: '20px', offset: .92 },
+    { transform: `translate(${dx}px,${dy}px) scale(${sx},${sy})`, borderRadius: '20px', offset: 1 },
+  ], { duration: t, easing: 'cubic-bezier(.45,.05,.25,1)' }).finished.then(() => {
+    if (!drop.isConnected) return;
+    drop.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160 }).finished.then(() => drop.remove());
+    st.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 }).finished.then(() => { st.style.opacity = ''; });
+    // The card it lands in gives a little wobble.
+    toCard.animate([{ transform: 'scale(1,1)' }, { transform: 'scale(1.012,.985)' }, { transform: 'scale(.997,1.006)' }, { transform: 'scale(1,1)' }],
+      { duration: 360, easing: 'ease-out' });
+  });
+  // The card it leaves closes up behind it; the one it goes to opens for it.
+  fromCard.animate([{ height: `${fromH}px`, overflow: 'hidden' }, { height: `${fromH2}px`, overflow: 'hidden' }],
+    { duration: t * .6, easing: 'cubic-bezier(.3,.7,.2,1)' });
+  fromCard.animate([{ transform: 'scaleY(1)' }, { transform: 'scaleY(.985)' }, { transform: 'scaleY(1)' }],
+    { duration: 260, easing: 'ease-out' });
+  toCard.animate([{ height: `${toH}px`, overflow: 'hidden' }, { height: `${toH}px`, overflow: 'hidden', offset: .3 },
+                  { height: `${toH2}px`, overflow: 'hidden' }], { duration: t, easing: 'cubic-bezier(.3,.7,.2,1)' });
+}
+
+let asked = 0, shown_ = 0;
 async function refresh() {
+  // A click refreshes at once while the timer refreshes every second: keep
+  // only the newest answer, so an older one cannot bounce the status back.
+  const mine = ++asked;
   let s;
-  try { s = await api('/api/status'); } catch (_) {
+  try { s = await api('/api/status'); if (mine < shown_) return; shown_ = mine; } catch (_) {
     $('state').className = ''; $('headline').textContent = 'Everywhere is not running'; $('subline').textContent = 'Start it again to use this PC from elsewhere.';
-    $('share').hidden = true;
+    $('share').parentElement.hidden = true;
     return;
   }
   last = s;
-  $('share').hidden = false;
+  $('share').parentElement.hidden = false;
   $('ver').textContent = `v${s.version}`;
   $('code').textContent = s.pc_code;
   $('pw').textContent = shown ? s.password : '••••-••••-••••';
@@ -372,7 +458,9 @@ async function refresh() {
   const reachable = s.relays_up > 0;
   const streaming = x && x.state === 'streaming';
   document.body.classList.toggle('off', s.paused);
+  placeState(s.paused);
   $('connect-info').classList.toggle('dim', s.paused);
+  $('link-info').classList.toggle('dim', s.paused);
   // Only touch the button when the state flips (rebuilding it every second
   // could swallow a click that lands mid-update).
   if ($('share').dataset.paused !== String(s.paused)) {
@@ -443,11 +531,16 @@ async function refresh() {
 
   // Relay
   const r = s.relay || {};
-  for (const b of $('relay-seg').children) b.setAttribute('aria-checked', String(b.dataset.mode === r.mode));
+  for (const b of $('relay-seg').children) {
+    b.setAttribute('aria-checked', String(b.dataset.mode === r.mode));
+    b.disabled = !s.paused;
+  }
+  $('setup-cf').disabled = !s.paused;
+  $('relay-lock').hidden = s.paused;
   const rs = $('relay-state');
   if (r.mode === 'off') {
     rs.className = 'mute';
-    rs.textContent = 'Off. When both networks are strict, the browser shows how to fix it.';
+    rs.textContent = 'Direct only. If no direct path works, the browser shows how to fix it.';
   } else if (!r.ready) {
     rs.className = 'bad';
     rs.textContent = (r.why || 'Not ready.').replace(/^./, (c) => c.toUpperCase()) + '.';
@@ -455,6 +548,23 @@ async function refresh() {
     rs.className = '';
     rs.textContent = (r.mode === 'own' ? `Your Cloudflare key ${r.key_id} is saved.` : 'Ready: shared relay, free with a monthly limit per PC.')
       + (r.note ? ` Last: ${r.note}.` : '');
+  }
+
+  // Update
+  const u = s.update || {};
+  $('update-card').hidden = !u.available;
+  if (u.available) {
+    const busy = ['downloading', 'checking', 'installing'].includes(u.progress);
+    const failed = (u.progress || '').startsWith('failed');
+    $('update-text').className = failed ? 'bad' : '';
+    $('update-text').textContent = busy
+      ? `Version ${u.latest}: ${u.progress}… Everywhere restarts by itself and keeps its permissions.`
+      : failed ? `Update to ${u.latest} ${u.progress}.`
+      : u.can_install
+        ? `Version ${u.latest} is out. Everywhere installs it and restarts by itself; permissions, sharing and the relay choice stay as they are.`
+        : `Version ${u.latest} is out.${u.why ? ` It cannot install by itself here: ${u.why}.` : ''}`;
+    $('update-go').disabled = busy;
+    $('update-go').textContent = u.can_install ? (failed ? 'Try again' : 'Update now') : 'Open the download page';
   }
 
   const ev = $('events');
@@ -470,6 +580,13 @@ $('share').onclick = () => {
   const msg = last.session ? 'The browser using this PC is disconnected now, and nobody can connect until you start sharing again.'
                            : 'Nobody can connect to this PC until you start sharing again.';
   ask('Stop sharing?', msg, 'Stop').then((yes) => yes && api('/api/stop-sharing', 'POST').then(() => { toast('Sharing stopped'); refresh(); }));
+};
+$('update-go').onclick = () => {
+  const u = last?.update;
+  if (!u?.can_install) return api('/api/update', 'POST');
+  const msg = last.session ? 'The browser using this PC is disconnected for a few seconds while Everywhere restarts.'
+                           : 'Everywhere downloads the new version and restarts by itself.';
+  ask(`Update to ${u.latest}?`, msg, 'Update').then((yes) => yes && api('/api/update', 'POST').then(refresh));
 };
 $('show').onclick = () => { shown = !shown; $('show').textContent = shown ? 'Hide' : 'Show'; refresh(); };
 $('copy-pw').onclick = () => last && copy(last.password, 'Password');
@@ -502,11 +619,11 @@ $('setup-cf').onclick = () => {
   $('cf-result').textContent = ''; $('cf-result').className = 'mute';
   sheet('sheet-cf', true); $('cf-key').focus();
 };
-$('relay-seg').onclick = (e) => {
+$('relay-seg').onclick = async (e) => {
   const mode = e.target.dataset?.mode;
-  if (!mode) return;
+  if (!mode || mode === last?.relay?.mode || !last?.paused) return;
   post('/api/relay', { mode }).then(() => {
-    toast(mode === 'off' ? 'Relay off' : mode === 'own' ? 'Relay: my Cloudflare' : 'Relay: shared');
+    toast(mode === 'off' ? 'Direct only' : mode === 'own' ? 'Relay: my Cloudflare' : 'Relay: shared');
     refresh();
     if (mode === 'own' && !(last?.relay?.has_token)) $('setup-cf').click();
   });

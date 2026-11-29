@@ -130,12 +130,14 @@ pub struct HostState {
     /// One line about this PC's network (filled in shortly after start).
     pub network: String,
     /// "Stop sharing" in the window: refuse every browser until resumed.
-    /// Not saved; starting Everywhere again always shares.
+    /// Every start begins paused (see main.rs).
     pub paused: bool,
     /// Permissions and session type this PC needs (see permissions.rs).
     pub checks: Vec<crate::permissions::Check>,
     /// Last news from the relay, for the window ("shared relay: 3 of 20 this month").
     pub relay_note: String,
+    /// Newest release and how installing it goes (update.rs).
+    pub update: crate::update::Info,
 }
 
 impl HostState {

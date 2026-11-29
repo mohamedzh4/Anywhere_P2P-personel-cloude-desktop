@@ -35,12 +35,15 @@ networks, some home boxes), no direct path exists. Everywhere tries in order:
 
 1. **Direct** (and, when only one side is strict, extra port guessing, which
    often gets through).
-2. **The relay**, only when both are strict. In the Everywhere window under
-   **Relay** choose:
-   - **Shared** (default): free, with a monthly limit per PC.
-   - **My Cloudflare**: your own free Cloudflare key, for more use. The
+2. **A relay**, when no direct path works and you chose one. At the top of
+   the Everywhere window, under **Connection**, choose:
+   - **Direct** (the choice at every start): no relay.
+   - **My Cloudflare**: your own free Cloudflare key. The
      **Set up my Cloudflare** button shows the steps.
-   - **Off**.
+   - **Shared**: free, with a monthly limit per PC.
+
+   To change it, click **Stop sharing** first; then choose and start sharing
+   again.
 
    The stream stays encrypted end to end; the relay cannot see it.
 3. Or remove the cause: turn on **IPv6** in the home router (the **Router tips**
@@ -48,6 +51,8 @@ networks, some home boxes), no direct path exists. Everywhere tries in order:
 
 ## Good to know
 
+- Everywhere starts with sharing **off**: click **Start sharing** at the bottom
+  of the window before you leave. **Stop sharing** turns access off again.
 - **Keep the password secret.** The PC code is only an address. After 5 wrong
   passwords your PC slows down answers; after 20 in a day it stops answering
   until you click **Unlock** in the window.

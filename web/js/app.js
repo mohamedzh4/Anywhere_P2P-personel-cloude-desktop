@@ -77,6 +77,12 @@ async function start(wantRelay) {
     $('password').value = ''; // kept until now, for "Try through the relay"
     failed = null;
   } catch (err) {
+    // Port guessing found no path, but the PC has a relay: use it at once,
+    // as the owner would by clicking "Try through the relay".
+    if (err.kind === 'nopath' && !wantRelay && session?.relayOk) {
+      step('No direct path; trying through the relay…');
+      return await start(true);
+    }
     step(err.message || String(err), true);
     orbit.set('idle');
     dock('Not connected');

@@ -31,6 +31,7 @@ mod source;
 mod stamp;
 mod status;
 mod ui;
+mod update;
 
 use std::io::Read;
 use std::net::IpAddr;
@@ -113,7 +114,7 @@ fn session_options(c: &config::Config) -> session::Options {
 }
 
 fn run() -> Result<(), String> {
-    let c = config::load_or_create()?;
+    let mut c = config::load_or_create()?;
     let opts = session_options(&c);
     let status_port = c.status_port;
     // The status port doubles as a "already running" check: a second start
@@ -135,9 +136,51 @@ fn run() -> Result<(), String> {
     // Console only: the log can be copied and sent to someone.
     println!("  Password            {}", c.password);
     say!("  Window / status page: http://127.0.0.1:{status_port}");
+    // Every start is the safe state: nobody can connect until the owner
+    // clicks Start sharing, and only direct connections (the Cloudflare key
+    // stays saved for when they choose a relay again). Right after an update
+    // it carries on as before, so an update can be done from far away.
+    let resume = update::take_resume();
+    let relay = resume.as_ref().map_or("off".to_string(), |r| r.relay.clone());
+    let paused = !resume.as_ref().is_some_and(|r| r.sharing);
+    if c.relay != relay {
+        c.relay = relay;
+        if let Err(e) = config::save(&c) {
+            say!("  could not save the relay choice: {e}");
+        }
+    }
+    if resume.is_some() {
+        say!("  Updated; sharing {} as before", if paused { "stays off" } else { "is on" });
+    } else {
+        say!("  Sharing is off until you click Start sharing in the window");
+    }
     let stun = c.stun_servers.clone();
     let cfg = Arc::new(Mutex::new(c));
-    let state = Arc::new(Mutex::new(signaling::HostState::default()));
+    let state = Arc::new(Mutex::new(signaling::HostState {
+        paused,
+        ..Default::default()
+    }));
+    {
+        // Look for a newer release now and then (the window offers it).
+        let state = state.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_secs(15));
+            match update::check() {
+                Ok(info) => {
+                    if info.available {
+                        say!("  update available: {}", info.latest);
+                    }
+                    if let Ok(mut s) = state.lock() {
+                        if s.update.progress.is_empty() || s.update.progress.starts_with("failed") {
+                            s.update = info;
+                        }
+                    }
+                }
+                Err(e) => say!("  update check: {e}"),
+            }
+            std::thread::sleep(std::time::Duration::from_secs(6 * 3600));
+        });
+    }
     {
         let (cfg, state) = (cfg.clone(), state.clone());
         std::thread::Builder::new()

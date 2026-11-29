@@ -146,14 +146,14 @@ mod mac {
             screen = unsafe { CGRequestScreenCaptureAccess() };
         }
         let input = accessibility(ask && screen);
-        vec![
+        let mut checks = vec![
             if screen {
                 check("Screen & sound", true, "Allowed", None)
             } else {
                 check(
                     "Screen & sound",
                     false,
-                    "Not allowed yet: turn on Everywhere in Screen & System Audio Recording, then restart Everywhere.",
+                    "Not allowed yet: turn on Everywhere in Screen & System Audio Recording, then restart Everywhere. Already on? After an update, remove Everywhere from the list (−), add it again, then restart.",
                     Some("screen"),
                 )
             },
@@ -163,10 +163,30 @@ mod mac {
                 check(
                     "Mouse & keyboard",
                     false,
-                    "Not allowed yet: turn on Everywhere in Accessibility.",
+                    "Not allowed yet: turn on Everywhere in Accessibility. Already on? After an update, remove Everywhere from the list (−) and add it again.",
                     Some("accessibility"),
                 )
             },
-        ]
+        ];
+        if translocated() {
+            checks.insert(
+                0,
+                check(
+                    "Install",
+                    false,
+                    "Opened from the download folder: macOS runs it from a hidden copy, and permissions may not stick. Quit, drag Everywhere.app to Applications, and open it from there.",
+                    None,
+                ),
+            );
+        }
+        checks
+    }
+
+    /// macOS runs a downloaded app that was not moved from a hidden, read-only
+    /// copy ("App Translocation").
+    fn translocated() -> bool {
+        std::env::current_exe()
+            .map(|p| p.to_string_lossy().contains("/AppTranslocation/"))
+            .unwrap_or(false)
     }
 }

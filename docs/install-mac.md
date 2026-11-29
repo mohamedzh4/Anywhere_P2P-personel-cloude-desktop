@@ -40,12 +40,15 @@ networks, some home boxes), no direct path exists. Everywhere tries in order:
 
 1. **Direct** (and, when only one side is strict, extra port guessing, which
    often gets through).
-2. **The relay**, only when both are strict. In the Everywhere window under
-   **Relay** choose:
-   - **Shared** (default): free, with a monthly limit per PC.
-   - **My Cloudflare**: your own free Cloudflare key, for more use. The
+2. **A relay**, when no direct path works and you chose one. At the top of
+   the Everywhere window, under **Connection**, choose:
+   - **Direct** (the choice at every start): no relay.
+   - **My Cloudflare**: your own free Cloudflare key. The
      **Set up my Cloudflare** button shows the steps.
-   - **Off**.
+   - **Shared**: free, with a monthly limit per PC.
+
+   To change it, click **Stop sharing** first; then choose and start sharing
+   again.
 
    The stream stays encrypted end to end; the relay cannot see it.
 3. Or remove the cause: turn on **IPv6** in the home router (the **Router tips**
@@ -53,9 +56,18 @@ networks, some home boxes), no direct path exists. Everywhere tries in order:
 
 ## Good to know
 
-- **Stop sharing** in the window turns off access until you click **Start
-  sharing**.
-- After an update, macOS may ask for the permissions again.
+- Everywhere starts with sharing **off**: click **Start sharing** at the bottom
+  of the window before you leave. **Stop sharing** turns access off again.
+- **Updates:** when a new version is out, the window shows **Update now**.
+  Everywhere downloads it, checks it is signed like the running app, replaces
+  itself and restarts, keeping its permissions, sharing and relay choice. This
+  works from 0.1.5 on; going from 0.1.4 or older to 0.1.5 is by hand, once.
+- If the switches in Privacy & Security look on but Everywhere says "Not
+  allowed" (after installing an update by hand), select Everywhere, remove it
+  with **−**, add it again with **+** (from Applications), then restart
+  Everywhere. Do this in both Screen & System Audio Recording and Accessibility.
+- Always open Everywhere from **Applications**, not from Downloads: a copy
+  opened from Downloads runs from a hidden place and permissions may not stick.
 - Settings and the log: `~/Library/Application Support/Everywhere/`.
 - To remove Everywhere: delete the app, that folder, and its entries in
   Privacy & Security.

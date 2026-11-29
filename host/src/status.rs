@@ -85,6 +85,10 @@ pub fn run(server: Server, cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>
                         .with_header(Header::from_bytes("Cache-Control", "max-age=86400").expect("header")),
                 );
             }
+            (Method::Post, "/api/update") if marked => {
+                start_update(&cfg, &state);
+                reply(req, 200, "application/json", "{}".into());
+            }
             (Method::Post, "/api/open-web") if marked => {
                 crate::ui::open_in_browser(&cfg.lock().expect("config").web_url.clone());
                 reply(req, 200, "application/json", "{}".into());
@@ -108,6 +112,7 @@ pub fn run(server: Server, cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>
                     "events": crate::logbook::recent(),
                     "config_path": config::path().display().to_string(),
                     "relay": relay_status(&c, &s.relay_note),
+                    "update": s.update,
                 });
                 reply(req, 200, "application/json", body.to_string());
             }
@@ -139,11 +144,19 @@ pub fn run(server: Server, cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>
                 reply(req, 200, "application/json", "{}".into());
             }
             (Method::Post, "/api/relay") if marked => {
+                // The connection choice changes only while sharing is off, so
+                // nobody is cut off by surprise and every session starts with
+                // the choice the window shows.
+                if !state.lock().expect("state").paused {
+                    reply(req, 409, "text/plain", "stop sharing first\n".into());
+                    continue;
+                }
                 let Some(body) = json_body(&mut req) else {
                     reply(req, 400, "text/plain", "bad body\n".into());
                     continue;
                 };
                 let mut c = cfg.lock().expect("config");
+                let before = c.relay.clone();
                 if let Some(m) = body.get("mode").and_then(|v| v.as_str()) {
                     if ["shared", "own", "off"].contains(&m) {
                         c.relay = m.into();
@@ -158,10 +171,9 @@ pub fn run(server: Server, cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>
                 let saved = config::save(&c);
                 let mode = c.relay.clone();
                 drop(c);
-                state
-                    .lock()
-                    .expect("state")
-                    .log(format!("relay set to: {mode}"));
+                if mode != before {
+                    state.lock().expect("state").log(format!("relay set to: {mode}"));
+                }
                 match saved {
                     Ok(()) => reply(req, 200, "application/json", "{}".into()),
                     Err(e) => reply(req, 500, "text/plain", e),
@@ -211,5 +223,66 @@ pub fn run(server: Server, cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>
                 reply(req, 404, "text/plain", "not found\n".into());
             }
         }
+    }
+}
+
+/// "Update" in the window: install in place where possible (macOS), else
+/// open the release page.
+fn start_update(cfg: &Arc<Mutex<Config>>, state: &Arc<Mutex<HostState>>) {
+    let info = {
+        let mut s = state.lock().expect("state");
+        if !s.update.available || ["downloading", "checking", "installing"].contains(&s.update.progress.as_str()) {
+            return;
+        }
+        if !s.update.can_install {
+            crate::ui::open_in_browser(&crate::update::release_page());
+            return;
+        }
+        s.update.progress = "downloading".into();
+        let msg = format!("updating to {}", s.update.latest);
+        s.log(msg);
+        s.update.clone()
+    };
+    #[cfg(target_os = "macos")]
+    {
+        let (cfg, state) = (cfg.clone(), state.clone());
+        std::thread::spawn(move || {
+            let step = |p: &str| {
+                if let Ok(mut s) = state.lock() {
+                    s.update.progress = p.into();
+                }
+            };
+            match crate::update::install(&info, &step) {
+                Ok(app) => {
+                    let relay = cfg.lock().map(|c| c.relay.clone()).unwrap_or_else(|_| "off".into());
+                    let mut s = state.lock().expect("state");
+                    if let Err(e) = crate::update::save_resume(&relay, !s.paused) {
+                        s.log(format!("could not save the state for after the update: {e}"));
+                    }
+                    if let Some(h) = s.session.take() {
+                        h.stop();
+                    }
+                    s.log(format!("updated to {}; restarting", info.latest));
+                    drop(s);
+                    // Start the new app once this one has let go of its port.
+                    let _ = std::process::Command::new("/bin/sh")
+                        .arg("-c")
+                        .arg("sleep 1; /usr/bin/open -n \"$0\"")
+                        .arg(&app)
+                        .spawn();
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    std::process::exit(0);
+                }
+                Err(e) => {
+                    let mut s = state.lock().expect("state");
+                    s.update.progress = format!("failed: {e}");
+                    s.log(format!("update failed: {e}"));
+                }
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (cfg, info);
     }
 }

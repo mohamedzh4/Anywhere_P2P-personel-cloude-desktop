@@ -4,8 +4,11 @@
 #
 #   packaging/macos/make-app.sh [binary] [output dir]
 #
-# The app is ad-hoc signed. Without an Apple Developer ID, macOS asks the
-# user to confirm the first launch (see docs/install-mac.md).
+# Signed with the certificate named in MACOS_SIGN_IDENTITY (the release
+# build's own, see packaging/macos/make-cert.sh), else ad-hoc. macOS ties
+# Screen Recording and Accessibility to that certificate, so every version
+# signed with it keeps them. It is not an Apple Developer ID: macOS still asks
+# the user to confirm the first launch (see docs/install-mac.md).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 BIN="${1:-host/target/release/everywhere-host}"
@@ -38,5 +41,5 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-codesign --force --sign - "$APP"
+codesign --force --sign "${MACOS_SIGN_IDENTITY:--}" "$APP"
 echo "$APP"
