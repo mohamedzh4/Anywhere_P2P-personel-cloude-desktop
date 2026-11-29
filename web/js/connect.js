@@ -87,9 +87,10 @@ function waitFor(pool, sid, predicate, ms) {
  * Connect to a PC. `onStep(text)` reports progress. Resolves with
  * { pc, fast, reliable, plan, relayOk, why } once the host has answered; the
  * caller waits for the media connection itself. `wantRelay`: go through the
- * relay straight away (after a direct try failed).
+ * relay straight away; `harder`: a second direct round with birthday ports
+ * and port spraying together (both after a direct try failed).
  */
-export async function connect(pcCode, password, onStep, { wantRelay = false } = {}) {
+export async function connect(pcCode, password, onStep, { wantRelay = false, harder = false } = {}) {
   const code = pcCode.replace(/\D/g, '');
   if (code.length !== 9) throw new ConnectError('code', 'The PC code has 9 digits.');
   const topic = topicFor(code);
@@ -137,7 +138,8 @@ export async function connect(pcCode, password, onStep, { wantRelay = false } = 
     }
     const host = ack.ev.pubkey;
 
-    onStep(wantRelay ? 'Asking your PC for the relay…' : 'Connecting to your PC…');
+    onStep(wantRelay ? 'Asking your PC for the relay…'
+      : harder ? 'Trying harder: guessing ports on both sides…' : 'Connecting to your PC…');
     const offer = async (extra) => {
       const sealed = await pake.seal(keys.kB2h, pake.aad('b2h', sid), enc.encode(peer.pc.localDescription.sdp));
       const p = waitFor(pool, sidB64, (ev, m) => (m.t === 'answer' || m.t === 'relay') && ev.pubkey === host, 20000);
@@ -148,7 +150,7 @@ export async function connect(pcCode, password, onStep, { wantRelay = false } = 
         throw new ConnectError('offline', 'Your PC stopped answering.');
       }
     };
-    let reply = await offer(wantRelay ? { want_relay: true } : {});
+    let reply = await offer(wantRelay ? { want_relay: true } : harder ? { harder: true } : {});
     let relayed = false;
     if (reply.t === 'relay') {
       // Both networks are strict: make the connection again, through the relay.

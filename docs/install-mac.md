@@ -40,18 +40,22 @@ networks, some home boxes), no direct path exists. Everywhere tries in order:
 
 1. **Direct** (and, when only one side is strict, extra port guessing, which
    often gets through).
-2. **A relay**, when no direct path works and you chose one. At the top of
+2. **Harder**, if that fails: port guessing on both sides at once (256 ports
+   opened on the PC, 200 guesses for the browser, the browser's nearby ports
+   tried).
+3. **A relay**, when still no direct path works and you chose one. At the top of
    the Everywhere window, under **Connection**, choose:
    - **Direct** (the choice at every start): no relay.
    - **My Cloudflare**: your own free Cloudflare key. The
-     **Set up my Cloudflare** button shows the steps.
+     **Set up my Cloudflare** button shows the steps; the choice switches only
+     once a key is saved.
    - **Shared**: free, with a monthly limit per PC.
 
    To change it, click **Stop sharing** first; then choose and start sharing
    again.
 
    The stream stays encrypted end to end; the relay cannot see it.
-3. Or remove the cause: turn on **IPv6** in the home router (the **Router tips**
+4. Or remove the cause: turn on **IPv6** in the home router (the **Router tips**
    button shows how). IPv6 connects directly even between strict networks.
 
 ## Good to know

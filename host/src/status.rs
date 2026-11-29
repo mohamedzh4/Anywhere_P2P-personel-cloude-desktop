@@ -155,19 +155,44 @@ pub fn run(server: Server, cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>
                     reply(req, 400, "text/plain", "bad body\n".into());
                     continue;
                 };
-                let mut c = cfg.lock().expect("config");
-                let before = c.relay.clone();
+                let current = cfg.lock().expect("config").clone();
+                let before = current.relay.clone();
+                let mut n = current.clone();
                 if let Some(m) = body.get("mode").and_then(|v| v.as_str()) {
                     if ["shared", "own", "off"].contains(&m) {
-                        c.relay = m.into();
+                        n.relay = m.into();
                     }
                 }
                 if let Some(k) = body.get("key_id").and_then(|v| v.as_str()) {
-                    c.cf_turn_key_id = k.trim().into();
+                    n.cf_turn_key_id = k.trim().into();
                 }
                 if let Some(t) = body.get("token").and_then(|v| v.as_str()) {
-                    c.cf_turn_api_token = t.trim().into();
+                    n.cf_turn_api_token = t.trim().into();
                 }
+                // "My Cloudflare" only with a usable key: otherwise the choice
+                // stays what it was.
+                if n.relay == "own" {
+                    if let Err(e) = crate::relay::ready(&n) {
+                        reply(req, 400, "application/json", json!({ "message": e }).to_string());
+                        continue;
+                    }
+                }
+                // A new key is kept only once Cloudflare accepts it (one test
+                // login); a wrong one is never saved.
+                let new_key = n.cf_turn_key_id != current.cf_turn_key_id
+                    || n.cf_turn_api_token != current.cf_turn_api_token;
+                if new_key && !(n.cf_turn_key_id.is_empty() && n.cf_turn_api_token.is_empty()) {
+                    if let Err(e) = crate::relay::own(&n.cf_turn_key_id, &n.cf_turn_api_token) {
+                        state.lock().expect("state").relay_note = format!("key not saved ({e})");
+                        reply(req, 400, "application/json", json!({ "message": e }).to_string());
+                        continue;
+                    }
+                    let mut s = state.lock().expect("state");
+                    s.relay_note = "test passed".into();
+                    s.log("Cloudflare key checked and saved");
+                }
+                let mut c = cfg.lock().expect("config");
+                *c = n;
                 let saved = config::save(&c);
                 let mode = c.relay.clone();
                 drop(c);

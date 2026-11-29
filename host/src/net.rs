@@ -217,6 +217,10 @@ pub enum Plan {
     Birthday,
     /// Both strict: no direct path; only a relay works.
     Relay,
+    /// Second round after a failed direct try: open 256 ports here with 200
+    /// guesses for the browser AND spray the browser's nearby ports, whatever
+    /// the two networks looked like.
+    Harder,
 }
 
 impl Plan {
@@ -226,6 +230,7 @@ impl Plan {
             Plan::Spray => "spray",
             Plan::Birthday => "birthday",
             Plan::Relay => "relay",
+            Plan::Harder => "harder",
         }
     }
 }

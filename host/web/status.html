@@ -9,10 +9,10 @@
   @font-face { font-family: "Figtree"; src: url("/figtree.woff2") format("woff2-variations"); font-weight: 300 900; }
   :root {
     --bg: #e9e3e3; --ink: #1d1d1f; --mute: #6e6e73; --hair: rgba(60, 60, 67, .14);
-    --wine: #8a0a0c; --slate: #636c88;
+    --wine: #7f1416; --slate: #636c88;
     /* Apple system colours */
-    --blue: #007aff; --red: #ff3b30; --green: #34c759; --fill: rgba(120, 120, 128, .14); --fill-hover: rgba(120, 120, 128, .22);
-    --glow-a: rgba(150, 8, 16, .55); --glow-b: rgba(0, 0, 0, .55); --glow-c: rgba(95, 0, 8, .40);
+    --blue: #007aff; --red: #dc463c; --green: #34c759; --fill: rgba(120, 120, 128, .14); --fill-hover: rgba(120, 120, 128, .22);
+    --glow-a: rgba(130, 22, 28, .42); --glow-b: rgba(0, 0, 0, .55); --glow-c: rgba(85, 12, 16, .30);
     --g-top: rgba(255, 255, 255, .50); --g-bot: rgba(255, 255, 255, .20);
     --rim-a: rgba(255, 255, 255, .95); --rim-b: rgba(255, 255, 255, .18);
     --shadow: 0 1px 1px rgba(0, 0, 0, .04), 0 12px 32px rgba(30, 30, 60, .12);
@@ -24,9 +24,9 @@
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #0a0405; --ink: #f5f5f7; --mute: #98989d; --hair: rgba(235, 235, 245, .12);
-      --wine: #d0262a; --slate: #8d97b8;
-      --blue: #0a84ff; --red: #ff453a; --green: #30d158; --fill: rgba(120, 120, 128, .26); --fill-hover: rgba(120, 120, 128, .36);
-      --glow-a: rgba(150, 10, 18, .62); --glow-b: rgba(0, 0, 0, .85); --glow-c: rgba(90, 0, 8, .55);
+      --wine: #b4383b; --slate: #8d97b8;
+      --blue: #0a84ff; --red: #e25a51; --green: #30d158; --fill: rgba(120, 120, 128, .26); --fill-hover: rgba(120, 120, 128, .36);
+      --glow-a: rgba(118, 20, 26, .46); --glow-b: rgba(0, 0, 0, .85); --glow-c: rgba(72, 10, 14, .40);
       --g-top: rgba(255, 255, 255, .12); --g-bot: rgba(255, 255, 255, .04);
       --rim-a: rgba(255, 255, 255, .36); --rim-b: rgba(255, 255, 255, .05);
       --shadow: 0 1px 1px rgba(0, 0, 0, .3), 0 16px 40px rgba(0, 0, 0, .45);
@@ -90,6 +90,8 @@
      with the PC code and password while sharing; it moves between them as a
      drop. */
   .slot:has(#state) { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--hair); }
+  /* off: at the bottom of the connection card, right above the next card */
+  #slot-top:has(#state) { padding: 16px 0 0; margin: 16px 0 0; border-bottom: 0; border-top: 1px solid var(--hair); }
   .slot #state .sub { margin-bottom: 0; }
   .drop { position: fixed; z-index: 20; margin: 0; padding: 12px 14px; border-radius: 20px; pointer-events: none;
     transform-origin: 0 0; will-change: transform, border-radius; }
@@ -221,13 +223,6 @@
     <button class="btn filled" id="update-go">Update now</button>
   </section>
   <section class="glass card" id="relay-card">
-    <div class="slot" id="slot-top">
-      <div id="state" class="waiting">
-        <div class="state"><i class="sq pc"></i><div class="wire"></div><i class="sq web"></i></div>
-        <p class="headline" id="headline">Starting…</p>
-        <div class="sub" id="subline">&nbsp;</div>
-      </div>
-    </div>
     <h2>Connection</h2>
     <p class="sub" style="margin-bottom:10px">Most connections go direct. Strict networks (phone hotspots, many 4G/5G and some home
       boxes) may need a relay when no direct path works. The stream stays encrypted end to end.</p>
@@ -237,6 +232,13 @@
     <div id="relay-state" class="mute">…</div>
     <p class="sub" id="relay-lock" style="margin:6px 0 0">Stop sharing to change the connection.</p>
     <div class="row"><button class="btn" id="tips-ipv6">Router tips (IPv6)</button><button class="btn" id="setup-cf">Set up my Cloudflare</button></div>
+    <div class="slot" id="slot-top">
+      <div id="state" class="waiting">
+        <div class="state"><i class="sq pc"></i><div class="wire"></div><i class="sq web"></i></div>
+        <p class="headline" id="headline">Starting…</p>
+        <div class="sub" id="subline">&nbsp;</div>
+      </div>
+    </div>
   </section>
 
   <section class="glass card" id="session" hidden>
@@ -524,6 +526,8 @@ async function refresh() {
     ? `<span class="ok">Reachable</span> <span class="mute">· ${s.relays_up} of ${s.relays_total} relays</span>`
     : `<span class="bad">Not reachable</span> <span class="mute">· check the internet connection</span>`;
   $('network').textContent = s.network || 'Checking…';
+  // IPv6 already works here: the router tips have nothing to add.
+  $('tips-ipv6').hidden = /IPv6: yes/.test(s.network || '');
   $('network').className = /strict|blocked|could not/i.test(s.network) ? 'bad' : (s.network ? '' : 'mute');
   const g = s.guard;
   $('guard').innerHTML = g.locked ? '<span class="bad">Locked after too many tries</span>' : `${g.failures_today} today`;
@@ -622,24 +626,44 @@ $('setup-cf').onclick = () => {
 $('relay-seg').onclick = async (e) => {
   const mode = e.target.dataset?.mode;
   if (!mode || mode === last?.relay?.mode || !last?.paused) return;
+  // My Cloudflare needs a key first: show the setup, and switch only when a
+  // key is saved (closing it leaves the choice as it was).
+  if (mode === 'own' && !(last?.relay?.has_token && last?.relay?.key_id)) return $('setup-cf').click();
   post('/api/relay', { mode }).then(() => {
     toast(mode === 'off' ? 'Direct only' : mode === 'own' ? 'Relay: my Cloudflare' : 'Relay: shared');
     refresh();
-    if (mode === 'own' && !(last?.relay?.has_token)) $('setup-cf').click();
   });
 };
+// Saves the key and switches to My Cloudflare; false (with the reason shown)
+// when the key ID or token is missing or malformed.
 async function saveCf() {
   const body = { mode: 'own' };
   if ($('cf-key').value.trim()) body.key_id = $('cf-key').value.trim();
   if ($('cf-token').value.trim()) body.token = $('cf-token').value.trim();
-  await post('/api/relay', body);
+  const r = await fetch('/api/relay', { method: 'POST', headers: { 'X-Everywhere': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) {
+    const why = (await r.json().catch(() => null))?.message || '';
+    $('cf-result').className = 'bad';
+    $('cf-result').textContent = r.status === 409 ? 'Not saved: stop sharing first.'
+      : /not set up|unexpected characters/.test(why) ? 'Not saved: paste both the Turn Token ID and the API Token from Cloudflare (steps above).'
+      : `Not saved: ${why || 'Cloudflare did not accept this key'}. Check the Turn Token ID and API Token.`;
+    return false;
+  }
   $('cf-token').value = '';
   await refresh();
+  return true;
 }
-$('cf-save').onclick = () => saveCf().then(() => { $('cf-result').className = 'ok'; $('cf-result').textContent = 'Saved. Click Test to check it.'; });
+$('cf-save').onclick = () => {
+  $('cf-result').className = 'mute'; $('cf-result').textContent = 'Checking the key with Cloudflare…';
+  return saveCf().then((ok) => {
+  if (!ok) return;
+  $('cf-result').className = 'ok'; $('cf-result').textContent = 'Cloudflare accepted it. Saved: it stays in Everywhere after a restart.';
+  toast('Relay: my Cloudflare');
+  });
+};
 $('cf-test').onclick = async () => {
   $('cf-result').className = 'mute'; $('cf-result').textContent = 'Asking Cloudflare…';
-  if ($('cf-key').value.trim() || $('cf-token').value.trim()) await saveCf();
+  if (($('cf-key').value.trim() || $('cf-token').value.trim() || last?.relay?.mode !== 'own') && !(await saveCf())) return;
   const t = await post('/api/relay-test', {}).catch(() => ({ ok: false, message: 'Everywhere did not answer.' }));
   $('cf-result').className = t.ok ? 'ok' : 'bad';
   $('cf-result').textContent = t.ok ? t.message : `Not working: ${t.message}.`;

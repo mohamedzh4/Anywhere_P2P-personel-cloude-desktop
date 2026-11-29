@@ -64,7 +64,9 @@ pub struct Status {
 /// How to start: work out the way in (and say when only a relay can work),
 /// or the browser's second offer, made through a relay.
 pub enum Mode {
-    Auto { relay_ready: bool },
+    /// `harder`: the second round after a direct try failed (birthday ports
+    /// and spraying together, never the relay).
+    Auto { relay_ready: bool, harder: bool },
     Relayed,
 }
 
@@ -208,6 +210,7 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
     let plan = match mode {
         _ if opts.bind.is_some() => net::Plan::Direct,
         Mode::Relayed => net::Plan::Relay,
+        Mode::Auto { harder: true, .. } => net::Plan::Harder,
         Mode::Auto { .. } => {
             let same_ip = mapped.is_some_and(|m| browser.iter().any(|(ip, _)| *ip == m.ip()));
             let both_v6 = socks.iter().any(|s| s.local.is_ipv6()) && net::offer_has_ipv6(offer_sdp);
@@ -217,7 +220,7 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
     if opts.bind.is_none() {
         crate::say!("  this PC offers: {}", offered.join(", "));
     }
-    if let (net::Plan::Relay, Mode::Auto { relay_ready: true }) = (plan, &mode) {
+    if let (net::Plan::Relay, Mode::Auto { relay_ready: true, .. }) = (plan, &mode) {
         crate::say!(
             "  both networks are strict (this PC: {}, browser: {}): using the relay",
             host_nat.describe(),
@@ -235,14 +238,23 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
         match plan {
             net::Plan::Direct => {}
             net::Plan::Spray => crate::say!("  plan: this PC also opens its side to the browser's nearby ports"),
-            net::Plan::Birthday => {
+            net::Plan::Birthday | net::Plan::Harder => {
                 if let (Some(m), Some((bip, bports))) = (mapped, browser.first()) {
                     birthday = open_birthday_ports(v4, *bip, bports);
                     answer = net::add_guesses(&answer, m.ip(), &net::random_ports(BIRTHDAY_GUESSES));
-                    crate::say!(
-                        "  plan: this PC is strict and the browser easy: {} ports opened here, {BIRTHDAY_GUESSES} guesses for the browser",
-                        birthday.len()
-                    );
+                    if plan == net::Plan::Harder {
+                        crate::say!(
+                            "  plan: trying harder: {} ports opened here, {BIRTHDAY_GUESSES} guesses for the browser, and its nearby ports sprayed",
+                            birthday.len()
+                        );
+                    } else {
+                        crate::say!(
+                            "  plan: this PC is strict and the browser easy: {} ports opened here, {BIRTHDAY_GUESSES} guesses for the browser",
+                            birthday.len()
+                        );
+                    }
+                } else if plan == net::Plan::Harder {
+                    crate::say!("  plan: trying harder (no public address seen on one side: plain retry)");
                 }
             }
             net::Plan::Relay if matches!(mode, Mode::Relayed) => crate::say!("  plan: through the relay"),
@@ -276,7 +288,7 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
             .spawn(move || recv_loop(sock, None, tx, shared))
             .map_err(|e| e.to_string())?;
     }
-    if plan == net::Plan::Spray {
+    if matches!(plan, net::Plan::Spray | net::Plan::Harder) {
         if let Some((ip, ports)) = browser.first() {
             let (sock, shared, ip, ports) = (
                 socks[0].socket.try_clone().map_err(|e| e.to_string())?,

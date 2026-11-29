@@ -60,9 +60,11 @@ function showFix() {
 }
 $('fix-open').onclick = showFix;
 $('fix-close').onclick = () => $('fix').close();
-$('try-relay').onclick = () => { $('fix').close(); start(true); };
+$('try-relay').onclick = () => { $('fix').close(); start({ relay: true }); };
 
-async function start(wantRelay) {
+// The order: direct; then once more, harder (birthday ports and port spraying
+// together); then the relay, when the PC has one.
+async function start({ relay = false, harder = false } = {}) {
   const code = $('code').value, password = $('password').value.trim();
   if (!password) return step('Type the password shown on your PC.', true);
   store.set($('remember').checked ? code.replace(/\D/g, '') : '');
@@ -72,16 +74,20 @@ async function start(wantRelay) {
   dock('Connecting');
   let session = null;
   try {
-    session = await connect(code, password, (t) => step(t), { wantRelay });
+    session = await connect(code, password, (t) => step(t), { wantRelay: relay, harder });
     await play(session);
     $('password').value = ''; // kept until now, for "Try through the relay"
     failed = null;
   } catch (err) {
-    // Port guessing found no path, but the PC has a relay: use it at once,
-    // as the owner would by clicking "Try through the relay".
-    if (err.kind === 'nopath' && !wantRelay && session?.relayOk) {
+    if (err.kind === 'nopath' && !relay && !harder) {
+      step('No direct path yet; trying harder…');
+      return await start({ harder: true });
+    }
+    // Still no path, but the PC has a relay: use it at once, as the owner
+    // would by clicking "Try through the relay".
+    if (err.kind === 'nopath' && harder && session?.relayOk) {
       step('No direct path; trying through the relay…');
-      return await start(true);
+      return await start({ relay: true });
     }
     step(err.message || String(err), true);
     orbit.set('idle');
@@ -96,7 +102,7 @@ async function start(wantRelay) {
     $('go').disabled = false;
   }
 }
-$('form').addEventListener('submit', (e) => { e.preventDefault(); start(false); });
+$('form').addEventListener('submit', (e) => { e.preventDefault(); start(); });
 
 // ---------- player ----------
 async function play({ pc, fast, reliable, plan }) {

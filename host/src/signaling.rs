@@ -8,7 +8,7 @@
 //!   B→H offer  {v:1, t:"offer",  sid, tag, sdp}         tag = tag_b, sdp sealed with k_b2h
 //!   H→B answer {v:1, t:"answer", sid, sdp, plan, relay_ok, why?}
 //!                                                       sdp sealed with k_h2b; plan: direct |
-//!                                                       spray | birthday | relay | strict
+//!                                                       spray | birthday | harder | relay | strict
 //!                                                       (strict: only a relay would work, none
 //!                                                       ready, `why`); relay_ok: one is ready
 //!   H→B relay  {v:1, t:"relay",  sid, ice}              both networks strict: ice (iceServers
@@ -16,6 +16,8 @@
 //!                                                       the browser sends a new offer through it
 //!   B→H offer  {…, relay:true}                          that second offer (same sid and tag)
 //!   B→H offer  {…, want_relay:true}                     "try through the relay" after a failure
+//!   B→H offer  {…, harder:true}                         second direct round after a failure:
+//!                                                       birthday ports and spraying together
 //!   H→B error  {v:1, t:"error",  sid, reason, wait?, why?}
 //!                                                       reason: locked | wait | failed | paused |
 //!                                                       norelay
@@ -266,6 +268,7 @@ pub fn run(cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>, opts: session:
                     p.relayed && msg.get("relay").and_then(Value::as_bool) == Some(true);
                 let want_relay =
                     !p.relayed && msg.get("want_relay").and_then(Value::as_bool) == Some(true);
+                let harder = !p.relayed && msg.get("harder").and_then(Value::as_bool) == Some(true);
                 let c = cfg.lock().expect("config").clone();
                 let relay_ready = crate::relay::ready(&c);
                 let o = opts.clone();
@@ -274,6 +277,7 @@ pub fn run(cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>, opts: session:
                 } else {
                     session::Mode::Auto {
                         relay_ready: relay_ready.is_ok(),
+                        harder,
                     }
                 };
                 let started = if want_relay {
@@ -324,7 +328,7 @@ pub fn run(cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>, opts: session:
                             }
                             why = Some(e);
                             // Still try: some strict networks let it through.
-                            session::start(&sdp, o, session::Mode::Auto { relay_ready: false })
+                            session::start(&sdp, o, session::Mode::Auto { relay_ready: false, harder: false })
                         }
                     },
                     other => other,

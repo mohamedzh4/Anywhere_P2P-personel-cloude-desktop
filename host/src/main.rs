@@ -317,7 +317,7 @@ fn lan(args: &[String]) -> Result<(), String> {
                 if let Some(old) = current.take() {
                     old.stop();
                 }
-                match session::start(&sdp, o.clone(), session::Mode::Auto { relay_ready: false }) {
+                match session::start(&sdp, o.clone(), session::Mode::Auto { relay_ready: false, harder: false }) {
                     Ok(session::Started::Session { answer, handle, .. }) => {
                         println!("viewer connected from {:?}", req.remote_addr());
                         current = Some(handle);
