@@ -60,6 +60,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "anywhere-host"
+version = "0.1.6"
+dependencies = [
+ "aes-gcm",
+ "audiopus",
+ "base64 0.22.1",
+ "block2",
+ "cpal",
+ "curve25519-dalek",
+ "dispatch2",
+ "enigo",
+ "getrandom 0.4.3",
+ "hex",
+ "hmac",
+ "igd-next",
+ "k256",
+ "native-tls",
+ "objc2",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-core-media",
+ "objc2-core-video",
+ "objc2-foundation",
+ "objc2-screen-capture-kit",
+ "openh264",
+ "serde",
+ "serde_json",
+ "sha2",
+ "str0m",
+ "tao",
+ "tiny_http",
+ "tungstenite",
+ "windows 0.62.2",
+ "winresource",
+ "wry",
+ "x11rb",
+]
+
+[[package]]
 name = "arrayvec"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1017,45 +1056,6 @@ checksum = "8be9f3dfaaffdae2972880079a491a1a8bb7cbed0b8dd7a347f668b4150a3b93"
 dependencies = [
  "event-listener",
  "pin-project-lite",
-]
-
-[[package]]
-name = "everywhere-host"
-version = "0.1.6"
-dependencies = [
- "aes-gcm",
- "audiopus",
- "base64 0.22.1",
- "block2",
- "cpal",
- "curve25519-dalek",
- "dispatch2",
- "enigo",
- "getrandom 0.4.3",
- "hex",
- "hmac",
- "igd-next",
- "k256",
- "native-tls",
- "objc2",
- "objc2-core-audio-types",
- "objc2-core-foundation",
- "objc2-core-media",
- "objc2-core-video",
- "objc2-foundation",
- "objc2-screen-capture-kit",
- "openh264",
- "serde",
- "serde_json",
- "sha2",
- "str0m",
- "tao",
- "tiny_http",
- "tungstenite",
- "windows 0.62.2",
- "winresource",
- "wry",
- "x11rb",
 ]
 
 [[package]]

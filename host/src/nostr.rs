@@ -7,7 +7,8 @@
 //!
 //! Events are kind 25050 (ephemeral range: relays forward them and do not
 //! store them), tagged `["t", topic]` with topic = hex SHA-256 of
-//! "everywhere/v1/" + PC code.
+//! "everywhere/v1/" + PC code (the app's first name, kept: it is part of the
+//! protocol, and older PCs listen on it).
 
 use std::collections::HashSet;
 use std::net::TcpStream;

@@ -1,4 +1,4 @@
-// Everywhere web client, phase 1 (LAN test).
+// Anywhere web client, phase 1 (LAN test).
 // Connects with WebRTC, plays the video with the lowest-latency settings the
 // browser offers, and measures capture-to-screen latency from the stamp the
 // host draws at the top of every frame (see host/src/stamp.rs).
@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 const video = $('video');
 
 // Live numbers, also exposed for automated tests.
-const S = (window.everywhere = {
+const S = (window.anywhere = {
   state: 'idle', latency: [], toReceive: [], inBrowser: [], fps: 0, bitrate: 0, decodeMs: 0, jitterMs: 0,
   dropped: 0, lost: 0, nack: 0, pli: 0, rtt: null, path: '', decoder: '', size: '',
 });
@@ -110,7 +110,7 @@ async function connect() {
   S.state = 'connecting';
   const pc = new RTCPeerConnection({ bundlePolicy: 'max-bundle' });
   const tr = pc.addTransceiver('video', { direction: 'recvonly' });
-  // H.264 only for now (hardware decode everywhere).
+  // H.264 only for now (hardware decode anywhere).
   const caps = RTCRtpReceiver.getCapabilities('video');
   if (caps && tr.setCodecPreferences) {
     const h264 = caps.codecs.filter((c) => /h264|rtx|red|ulpfec/i.test(c.mimeType));
@@ -146,7 +146,7 @@ async function connect() {
   }
   await pc.setRemoteDescription({ type: 'answer', sdp: await resp.text() });
   setInterval(() => pollStats(pc).catch(() => {}), 1000);
-  window.everywhere.pc = pc;
+  window.anywhere.pc = pc;
 }
 
 $('go').addEventListener('click', () => connect().catch((e) => {

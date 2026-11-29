@@ -1,4 +1,4 @@
-// Everywhere's shared relay. When both networks are strict, an Everywhere PC
+// Anywhere's shared relay. When both networks are strict, an Anywhere PC
 // asks here for a short-lived Cloudflare TURN login and hands it to the
 // browser (sealed with the session key). Everything else never comes here.
 //
@@ -45,7 +45,7 @@ export default {
     const day = now.toISOString().slice(0, 10);
     const month = day.slice(0, 7);
     const ip = await hash((req.headers.get('CF-Connecting-IP') || '') + (env.SALT || ''));
-    const own = 'Set up your own free Cloudflare key in the Everywhere window to keep using a relay.';
+    const own = 'Set up your own free Cloudflare key in the Anywhere window to keep using a relay.';
     // [counter, limit, message when reached]; the first one is shown to the PC.
     const limits = [
       [`pc:${id}:${month}`, num(env, 'PER_PC_MONTH', 10), `This PC used its shared relay sessions for this month. ${own}`],

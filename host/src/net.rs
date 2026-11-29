@@ -457,7 +457,7 @@ pub fn upnp_map(local: SocketAddr) -> Option<UpnpMapping> {
     let lease = 3600;
     for port in [local.port(), 0] {
         let ext_port = if port == 0 { 20000 + (u16::from_le_bytes(crate::pake::random_bytes()) % 40000) } else { port };
-        if gateway.add_port(igd_next::PortMappingProtocol::UDP, ext_port, local, lease, "Everywhere").is_ok() {
+        if gateway.add_port(igd_next::PortMappingProtocol::UDP, ext_port, local, lease, "Anywhere").is_ok() {
             return Some(UpnpMapping { gateway, external: SocketAddr::new(ext_ip, ext_port) });
         }
     }

@@ -1,6 +1,6 @@
-<p align="center"><img src="assets/icons/everywhere-128.png" width="96" alt=""></p>
+<p align="center"><img src="assets/icons/anywhere-128.png" width="96" alt=""></p>
 
-# Everywhere
+# Anywhere
 
 Use your own PC (Windows, Mac or Linux) from any browser, anywhere. No
 server, no account, nothing to install on the laptop. Free and open source (MIT).
@@ -16,7 +16,7 @@ are under way.** See [Status](#status).
 ```
  Laptop (any browser)                           Your PC (Windows, Mac, Linux)
 ┌──────────────────────────┐   1. hello, through    ┌──────────────────────────┐
-│ web/  (GitHub Pages)     │◀── public Nostr ──────▶│ host/  Everywhere app     │
+│ web/  (GitHub Pages)     │◀── public Nostr ──────▶│ host/  Anywhere app     │
 │ PC code + password       │    relays, sealed      │ password check (PAKE)     │
 │ WebRTC player + input    │                        │ capture → H.264 → WebRTC  │
 └────────────┬─────────────┘                        └────────────▲─────────────┘
@@ -44,7 +44,7 @@ Details: [docs/plan.md](docs/plan.md), [docs/protocol-analysis.md](docs/protocol
 | `web/test/` | `node test/run.mjs`; `vectors.json` pins Rust and JS crypto to the same bytes |
 | `tools/` | `network_check.py`, `browser_check.html`: what a network allows |
 | `assets/` | Logo (`logo.svg`, `logo-small.svg`) and `make-icons.sh`, which builds every icon from them |
-| `packaging/macos/` | `make-app.sh`: wraps the host into `Everywhere.app` |
+| `packaging/macos/` | `make-app.sh`: wraps the host into `Anywhere.app` |
 | `docs/` | Plan, protocol analysis, install guides, test logs |
 | `.github/workflows/` | CI (Linux, macOS, Windows, web), Pages deploy, release for all three on tags |
 
@@ -61,10 +61,10 @@ cd web && node test/run.mjs
 Run the host:
 
 ```bash
-host/target/release/everywhere-host
+host/target/release/anywhere-host
 ```
 
-Other commands: `everywhere-host show` (code and password), `new-password`,
+Other commands: `anywhere-host show` (code and password), `new-password`,
 and `lan` (test page served by the PC itself, same network only, with a
 latency stamp; see `docs/test-logs/`).
 
@@ -74,9 +74,9 @@ Windows-only code can be compile-checked from another OS:
 cd host && cargo check --target x86_64-pc-windows-msvc --no-default-features
 ```
 
-On a Mac, `packaging/macos/make-app.sh` builds `dist/Everywhere.app`; run that
+On a Mac, `packaging/macos/make-app.sh` builds `dist/Anywhere.app`; run that
 (not the bare binary) so macOS asks for the Screen Recording and Accessibility
-permissions for Everywhere itself. Set `EVERYWHERE_NO_PROMPT=1` to skip the
+permissions for Anywhere itself. Set `ANYWHERE_NO_PROMPT=1` to skip the
 permission prompts in test runs.
 
 ## Publishing

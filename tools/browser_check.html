@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Everywhere browser check</title>
+<title>Anywhere browser check</title>
 <style>
   :root { --bg:#fff; --fg:#111; --ok:#127a3a; --bad:#b3261e; --mute:#666; }
   @media (prefers-color-scheme: dark) { :root { --bg:#111; --fg:#eee; --ok:#5cd38a; --bad:#ff8a80; --mute:#aaa; } }
@@ -16,7 +16,7 @@
 </style>
 </head>
 <body>
-<h1>Everywhere browser check</h1>
+<h1>Anywhere browser check</h1>
 <p class="mute">Open this on the laptop you will play from. Nothing is sent anywhere except STUN requests to Google and Cloudflare.</p>
 <div id="out">Running…</div>
 <pre id="json"></pre>
@@ -117,7 +117,7 @@ function features() {
     row('jitterBufferTarget (low delay)', f.jitter_buffer_target, f.jitter_buffer_target) +
     row('WebCodecs', f.webcodecs, f.webcodecs) + '</table>';
   document.getElementById('json').textContent = JSON.stringify(R, null, 2);
-  window.EVERYWHERE_CHECK = R;
+  window.ANYWHERE_CHECK = R;
 })();
 </script>
 </body>

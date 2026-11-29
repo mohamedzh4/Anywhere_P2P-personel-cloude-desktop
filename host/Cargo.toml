@@ -1,9 +1,9 @@
 [package]
-name = "everywhere-host"
+name = "anywhere-host"
 version = "0.1.6"
 edition = "2021"
 license = "MIT"
-description = "Everywhere host: use this PC from any browser, over WebRTC, with no server"
+description = "Anywhere host: use this PC from any browser, over WebRTC, with no server"
 
 [features]
 default = ["openh264", "audio"]

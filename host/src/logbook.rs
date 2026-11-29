@@ -1,6 +1,6 @@
 //! Everything the host has to say: printed to the console (when there is
 //! one), kept in memory for the app window, and appended to
-//! `everywhere.log` next to the settings file, so a user can send it.
+//! `anywhere.log` next to the settings file, so a user can send it.
 
 use std::collections::VecDeque;
 use std::io::Write;
@@ -12,7 +12,7 @@ static FILE: Mutex<Option<std::fs::File>> = Mutex::new(None);
 
 /// Start writing to the log file (a fresh file each run).
 pub fn open_file() {
-    let path = crate::config::path().with_file_name("everywhere.log");
+    let path = crate::config::path().with_file_name("anywhere.log");
     if let Ok(f) = std::fs::File::create(path) {
         *FILE.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
     }

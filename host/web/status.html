@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Everywhere</title>
+<title>Anywhere</title>
 <link rel="icon" href="/icon.png" type="image/png">
 <style>
   @font-face { font-family: "Figtree"; src: url("/figtree.woff2") format("woff2-variations"); font-weight: 300 900; }
@@ -79,7 +79,7 @@
   header { position: sticky; top: 0; z-index: 3; margin: 10px 10px 0; height: 46px; border-radius: 14px;
     display: flex; align-items: center; justify-content: space-between; padding: 0 16px;
     font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
-  .mark { display: inline-flex; gap: .9em; } .mark .a { font-weight: 300; } .mark .b { font-weight: 650; }
+  .mark { display: inline-flex; gap: 0; } .mark .a { font-weight: 300; } .mark .b { font-weight: 650; }
   .ver { color: var(--mute); letter-spacing: .02em; text-transform: none; font-family: var(--ui); }
   main { position: relative; z-index: 1; padding: 12px 10px 8px; max-width: 560px; margin: 0 auto; display: grid; gap: 12px; }
   .card { padding: 18px; }
@@ -214,7 +214,7 @@
 <body>
 <div class="bg" aria-hidden="true"><i class="a"></i><i class="b"></i><i class="c"></i></div>
 
-<header class="glass"><div class="mark"><span class="a">Every</span><span class="b">Where</span></div><span class="ver" id="ver"></span></header>
+<header class="glass"><div class="mark"><span class="a">Any</span><span class="b">Where</span></div><span class="ver" id="ver"></span></header>
 
 <main>
   <section class="glass card" id="update-card" hidden>
@@ -320,7 +320,7 @@
     <ol>
       <li>Open your router's page in a browser: often <code>192.168.1.1</code> or <code>192.168.0.1</code>, or the address on the router's sticker. Sign in (the password is often on the sticker too).</li>
       <li>Find <b>IPv6</b>, usually under Internet, WAN, Network or Advanced, and turn it on. If it asks for a type, choose <b>Auto</b>, <b>Native</b> or <b>SLAAC / DHCPv6</b>. Save; the router may restart.</li>
-      <li>Restart Everywhere. Under <b>Network</b> this window then shows <b>IPv6: yes</b>.</li>
+      <li>Restart Anywhere. Under <b>Network</b> this window then shows <b>IPv6: yes</b>.</li>
       <li>Connect from a network that has IPv6 too. Most 4G/5G networks do; on a laptop on a phone hotspot, the phone shares it.</li>
     </ol>
     <p><b>No IPv6 option?</b> Ask your internet provider to turn it on, or for a <b>public IPv4 address</b> (not "CGNAT"), and keep <b>UPnP</b> on in the router. Then this PC is easy to reach and strict networks connect to it directly.</p>
@@ -334,7 +334,7 @@
     <p>For when the shared relay's monthly limit is not enough. Cloudflare gives about 1,000 GB a month free: hundreds of hours. Your key stays on this PC.</p>
     <ol>
       <li>Make a free account at <a href="#" data-open="https://dash.cloudflare.com/sign-up">dash.cloudflare.com</a> (no card needed for this).</li>
-      <li>In the dashboard open <b>Realtime</b> (once called Calls), then <b>TURN Server</b>, and click <b>Create</b>. Give it a name, such as Everywhere.</li>
+      <li>In the dashboard open <b>Realtime</b> (once called Calls), then <b>TURN Server</b>, and click <b>Create</b>. Give it a name, such as Anywhere.</li>
       <li>Cloudflare shows a <b>Turn Token ID</b> and an <b>API Token</b>. Copy both below; the API token is shown only once.</li>
       <li>Click <b>Save</b>, then <b>Test</b>. "Your Cloudflare key works" means the relay is ready.</li>
     </ol>
@@ -348,9 +348,9 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const app = new URLSearchParams(location.search).has('app');
-if (app) $('closing').textContent = 'Closing this window stops Everywhere. Minimise it to keep your PC reachable.';
-const api = (path, method = 'GET') => fetch(path, { method, headers: { 'X-Everywhere': '1' } }).then((r) => r.ok ? r.json() : Promise.reject(r.status));
-const post = (path, body) => fetch(path, { method: 'POST', headers: { 'X-Everywhere': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+if (app) $('closing').textContent = 'Closing this window stops Anywhere. Minimise it to keep your PC reachable.';
+const api = (path, method = 'GET') => fetch(path, { method, headers: { 'X-Anywhere': '1' } }).then((r) => r.ok ? r.json() : Promise.reject(r.status));
+const post = (path, body) => fetch(path, { method: 'POST', headers: { 'X-Anywhere': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   .then((r) => r.ok ? r.json() : Promise.reject(r.status));
 let shown = false, last = null;
 
@@ -445,7 +445,7 @@ async function refresh() {
   const mine = ++asked;
   let s;
   try { s = await api('/api/status'); if (mine < shown_) return; shown_ = mine; } catch (_) {
-    $('state').className = ''; $('headline').textContent = 'Everywhere is not running'; $('subline').textContent = 'Start it again to use this PC from elsewhere.';
+    $('state').className = ''; $('headline').textContent = 'Anywhere is not running'; $('subline').textContent = 'Start it again to use this PC from elsewhere.';
     $('share').parentElement.hidden = true;
     return;
   }
@@ -562,10 +562,10 @@ async function refresh() {
     const failed = (u.progress || '').startsWith('failed');
     $('update-text').className = failed ? 'bad' : '';
     $('update-text').textContent = busy
-      ? `Version ${u.latest}: ${u.progress}… Everywhere restarts by itself and keeps its permissions.`
+      ? `Version ${u.latest}: ${u.progress}… Anywhere restarts by itself and keeps its permissions.`
       : failed ? `Update to ${u.latest} ${u.progress}.`
       : u.can_install
-        ? `Version ${u.latest} is out. Everywhere installs it and restarts by itself; permissions, sharing and the relay choice stay as they are.`
+        ? `Version ${u.latest} is out. Anywhere installs it and restarts by itself; permissions, sharing and the relay choice stay as they are.`
         : `Version ${u.latest} is out.${u.why ? ` It cannot install by itself here: ${u.why}.` : ''}`;
     $('update-go').disabled = busy;
     $('update-go').textContent = u.can_install ? (failed ? 'Try again' : 'Update now') : 'Open the download page';
@@ -588,8 +588,8 @@ $('share').onclick = () => {
 $('update-go').onclick = () => {
   const u = last?.update;
   if (!u?.can_install) return api('/api/update', 'POST');
-  const msg = last.session ? 'The browser using this PC is disconnected for a few seconds while Everywhere restarts.'
-                           : 'Everywhere downloads the new version and restarts by itself.';
+  const msg = last.session ? 'The browser using this PC is disconnected for a few seconds while Anywhere restarts.'
+                           : 'Anywhere downloads the new version and restarts by itself.';
   ask(`Update to ${u.latest}?`, msg, 'Update').then((yes) => yes && api('/api/update', 'POST').then(refresh));
 };
 $('show').onclick = () => { shown = !shown; $('show').textContent = shown ? 'Hide' : 'Show'; refresh(); };
@@ -640,7 +640,7 @@ async function saveCf() {
   const body = { mode: 'own' };
   if ($('cf-key').value.trim()) body.key_id = $('cf-key').value.trim();
   if ($('cf-token').value.trim()) body.token = $('cf-token').value.trim();
-  const r = await fetch('/api/relay', { method: 'POST', headers: { 'X-Everywhere': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const r = await fetch('/api/relay', { method: 'POST', headers: { 'X-Anywhere': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) {
     const why = (await r.json().catch(() => null))?.message || '';
     $('cf-result').className = 'bad';
@@ -657,14 +657,14 @@ $('cf-save').onclick = () => {
   $('cf-result').className = 'mute'; $('cf-result').textContent = 'Checking the key with Cloudflare…';
   return saveCf().then((ok) => {
   if (!ok) return;
-  $('cf-result').className = 'ok'; $('cf-result').textContent = 'Cloudflare accepted it. Saved: it stays in Everywhere after a restart.';
+  $('cf-result').className = 'ok'; $('cf-result').textContent = 'Cloudflare accepted it. Saved: it stays in Anywhere after a restart.';
   toast('Relay: my Cloudflare');
   });
 };
 $('cf-test').onclick = async () => {
   $('cf-result').className = 'mute'; $('cf-result').textContent = 'Asking Cloudflare…';
   if (($('cf-key').value.trim() || $('cf-token').value.trim() || last?.relay?.mode !== 'own') && !(await saveCf())) return;
-  const t = await post('/api/relay-test', {}).catch(() => ({ ok: false, message: 'Everywhere did not answer.' }));
+  const t = await post('/api/relay-test', {}).catch(() => ({ ok: false, message: 'Anywhere did not answer.' }));
   $('cf-result').className = t.ok ? 'ok' : 'bad';
   $('cf-result').textContent = t.ok ? t.message : `Not working: ${t.message}.`;
 };

@@ -1,8 +1,8 @@
-# Everywhere: plan
+# Anywhere: plan
 
 Date: 2026-11-24. Status: **phases 1–4 and most of 5 are written** (see the README's status table); not yet run end to end on real networks.
 
-**Everywhere** lets you use your own gaming PC from any browser (university
+**Anywhere** lets you use your own gaming PC from any browser (university
 laptop, a friend's laptop) with nothing installed on that laptop and no server
 to run. Open source, free, for people who are not technical.
 
@@ -11,7 +11,7 @@ Sunshine/Moonlight). Labels: **Measured** / **Estimate** as there.
 
 ## 1. What the user does
 
-1. Download `Everywhere-Setup.exe` from the GitHub Releases page, double-click.
+1. Download `Anywhere-Setup.exe` from the GitHub Releases page, double-click.
 2. Click "Allow" on the Windows firewall prompt.
 3. The tray app shows a **PC code** (`482-913-007`) and a **password**
    (generated, can be changed), with copy buttons.
@@ -25,7 +25,7 @@ No account, no router settings, no ISP call, no server.
 ```
  Laptop (any browser)                                     Your PC (Windows)
 ┌──────────────────────────────┐                  ┌──────────────────────────────┐
-│ Web client (static page,     │  1. hello, via   │ Everywhere host              │
+│ Web client (static page,     │  1. hello, via   │ Anywhere host              │
 │ GitHub Pages)                │◀── public Nostr ─▶│  tray app (Tauri)            │
 │  code + password → PAKE      │    relays,       │  service (runs as SYSTEM)    │
 │  WebRTC: <video>, input      │    encrypted     │   capture DXGI → NVENC/AMF/QSV│
@@ -44,7 +44,7 @@ crypto on Windows; the licence is MIT; a local status page
 
 | Piece | Where | Cost |
 |---|---|---|
-| Source code | GitHub repo `everywhere` | Free |
+| Source code | GitHub repo `anywhere` | Free |
 | Windows installer | GitHub Releases, built by GitHub Actions | Free |
 | Web client | GitHub Pages, same repo | Free |
 | Meeting point | Public Nostr relays (several, list shipped in the app) | Free, nobody runs anything for us |
@@ -54,7 +54,7 @@ crypto on Windows; the licence is MIT; a local status page
 ## 3. Connection: how a session starts
 
 1. The PC picks a random 9-digit **PC code** once and listens on the relays
-   for messages tagged `SHA-256("everywhere/v1/" + code)`. The code is an
+   for messages tagged `SHA-256("anywhere/v1/" + code)`. The code is an
    address, not a secret.
 2. The browser sends PAKE message A to that tag. The PC answers with B. Both
    now hold the same key **K** only if the password matched. A key
@@ -86,7 +86,7 @@ working pair with the lowest measured round trip, preferring direct paths.
 | 5 | Relay | | **Not in version 1.** The page explains the network blocks direct connections and suggests a phone hotspot. Later: an optional "my own TURN server" setting |
 
 All direct paths have the same security (see `protocol-analysis.md` §4): no
-permanent open port, ICE checks with per-session secrets, DTLS everywhere.
+permanent open port, ICE checks with per-session secrets, DTLS anywhere.
 
 ## 5. Performance targets
 
@@ -106,7 +106,7 @@ phase 5 measures them.
 
 Rules to hit the targets:
 
-- **H.264 is the default** (hardware decode everywhere). H.265 or AV1 only when
+- **H.264 is the default** (hardware decode anywhere). H.265 or AV1 only when
   the browser says hardware decode is available (Measured on this Mac: H.265
   yes, AV1 software only).
 - **Bitrate adapts** to the network from transport-wide congestion feedback.
@@ -157,7 +157,7 @@ Each phase ends with a test that runs on real hardware, written in
 | Web client | TypeScript + Vite, static, GitHub Pages | No backend |
 | Meeting point | `nostr-tools` (browser), `nostr-sdk` (Rust) | Both sides exist and are maintained |
 | PAKE | CPace or SPAKE2 with **one** shared test-vector suite run against both the Rust and the JS side | Both sides must agree byte for byte |
-| Licence | MIT or Apache-2.0 for Everywhere | Easy for others to use; no GPL code copied |
+| Licence | MIT or Apache-2.0 for Anywhere | Easy for others to use; no GPL code copied |
 
 ## 9. Decisions waiting for you
 
@@ -167,5 +167,5 @@ Each phase ends with a test that runs on real hardware, written in
    connections" message.
 3. **Host is Windows only** at first, whole desktop, no VM.
 4. **Licence**: MIT or Apache-2.0.
-5. **Repo**: a new public GitHub repo `everywhere` (so Pages gives
+5. **Repo**: a new public GitHub repo `anywhere` (so Pages gives
    https://mohamedzh4.github.io/Everywhere_P2P-personel-cloude-desktop/), with this folder as the starting point. Done: https://github.com/mohamedzh4/Everywhere_P2P-personel-cloude-desktop

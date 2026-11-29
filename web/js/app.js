@@ -1,4 +1,4 @@
-// Everywhere web client: the page people open on any laptop.
+// Anywhere web client: the page people open on any laptop.
 
 import { connect, describeNetwork } from './connect.js';
 import { attachInput, attachKeyboard, attachTouch, enterPlayMode } from './input.js';
@@ -6,7 +6,7 @@ import { startStats } from './stats.js';
 import { runLoader, startOrbit } from './look.js';
 
 const $ = (id) => document.getElementById(id);
-const REMEMBER_KEY = 'everywhere.code';
+const REMEMBER_KEY = 'anywhere.code';
 
 runLoader();
 const orbit = startOrbit();
@@ -54,7 +54,7 @@ function showFix() {
   const ready = failed.relayOk;
   $('relay-text').textContent = ready
     ? 'Your PC has a relay ready. The stream then goes through Cloudflare\'s relay server, still encrypted end to end (the relay cannot see it).'
-    : `Your PC has no relay ready${failed.why ? `: ${failed.why}` : ''}. On the PC, in the Everywhere window, under Relay, choose Shared or My Cloudflare.`;
+    : `Your PC has no relay ready${failed.why ? `: ${failed.why}` : ''}. On the PC, in the Anywhere window, under Relay, choose Shared or My Cloudflare.`;
   $('try-relay').hidden = !ready;
   $('fix').showModal();
 }

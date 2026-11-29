@@ -6,7 +6,7 @@
 //!
 //! Safety: bound to 127.0.0.1. Requests must carry `Host: 127.0.0.1:<port>` or
 //! `localhost:<port>` (blocks DNS rebinding) and actions need the header
-//! `X-Everywhere: 1`, which a web page from elsewhere cannot send without a
+//! `X-Anywhere: 1`, which a web page from elsewhere cannot send without a
 //! CORS preflight that we never approve (blocks cross-site form posts).
 
 use std::sync::{Arc, Mutex};
@@ -19,7 +19,7 @@ use crate::signaling::HostState;
 
 const PAGE: &str = include_str!("../web/status.html");
 
-const ICON: &[u8] = include_bytes!("../../assets/icons/everywhere-64.png");
+const ICON: &[u8] = include_bytes!("../../assets/icons/anywhere-64.png");
 const FONT: &[u8] = include_bytes!("../../web/vendor/fonts/figtree-latin-wght-normal.woff2");
 
 /// What the window shows about the relay. The API token is never sent back.
@@ -53,7 +53,7 @@ pub fn run(server: Server, cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>
             .headers()
             .iter()
             .any(|h| h.field.equiv("Host") && allowed_hosts.iter().any(|a| h.value.as_str() == a));
-        let marked = req.headers().iter().any(|h| h.field.equiv("X-Everywhere") && h.value.as_str() == "1");
+        let marked = req.headers().iter().any(|h| h.field.equiv("X-Anywhere") && h.value.as_str() == "1");
         let reply = |req: tiny_http::Request, code: u16, ctype: &str, body: String| {
             let _ = req.respond(
                 Response::from_string(body)

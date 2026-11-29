@@ -1,5 +1,5 @@
 //! The app window: the status page in a native window, so double-clicking
-//! Everywhere.exe opens a normal app instead of a terminal. Windows uses
+//! Anywhere.exe opens a normal app instead of a terminal. Windows uses
 //! WebView2 (part of Windows 10 and 11), macOS uses WKWebView. Where no
 //! window can be made, the page opens in the default browser instead.
 
@@ -37,7 +37,7 @@ pub fn run_window(port: u16) -> Result<(), String> {
     let home = format!("http://127.0.0.1:{port}/");
     let event_loop = EventLoop::new();
     let window = WindowBuilder::new()
-        .with_title("Everywhere")
+        .with_title("Anywhere")
         .with_inner_size(LogicalSize::new(440.0, 760.0))
         .with_min_inner_size(LogicalSize::new(360.0, 520.0))
         .with_window_icon(tao::window::Icon::from_rgba(ICON_64.to_vec(), 64, 64).ok())
@@ -61,7 +61,7 @@ pub fn run_window(port: u16) -> Result<(), String> {
         *flow = ControlFlow::Wait;
         let _keep = &webview;
         if let Event::WindowEvent { event: WindowEvent::CloseRequested, .. } = event {
-            // Closing the window stops Everywhere (the page says so).
+            // Closing the window stops Anywhere (the page says so).
             std::process::exit(0);
         }
     })

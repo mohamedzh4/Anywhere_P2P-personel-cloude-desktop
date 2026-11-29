@@ -1,9 +1,9 @@
 //! Settings kept on this PC: the PC code, the password and stream options.
 //!
 //! Stored as JSON in the user's config folder, readable only by this user:
-//!   Windows  %APPDATA%\Everywhere\config.json
-//!   macOS    ~/Library/Application Support/Everywhere/config.json
-//!   Linux    ~/.config/everywhere/config.json
+//!   Windows  %APPDATA%\Anywhere\config.json
+//!   macOS    ~/Library/Application Support/Anywhere/config.json
+//!   Linux    ~/.config/anywhere/config.json
 
 use std::path::PathBuf;
 
@@ -34,7 +34,7 @@ pub struct Config {
     pub web_url: String,
     /// When no direct path works, a relay can carry the stream: "off" (direct
     /// only, the default and the state at every start), "own" (your
-    /// Cloudflare key) or "shared" (Everywhere's, with limits).
+    /// Cloudflare key) or "shared" (Anywhere's, with limits).
     pub relay: String,
     /// The shared relay's address; empty: the one built in (relay::SHARED_RELAY_URL).
     pub relay_url: String,
@@ -108,20 +108,20 @@ pub fn normalize_code(input: &str) -> String {
 }
 
 pub fn dir() -> PathBuf {
-    if let Ok(d) = std::env::var("EVERYWHERE_CONFIG_DIR") {
+    if let Ok(d) = std::env::var("ANYWHERE_CONFIG_DIR") {
         return PathBuf::from(d);
     }
     #[cfg(windows)]
     {
         if let Ok(a) = std::env::var("APPDATA") {
-            return PathBuf::from(a).join("Everywhere");
+            return PathBuf::from(a).join("Anywhere");
         }
     }
     let home = std::env::var("HOME").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("."));
     if cfg!(target_os = "macos") {
-        home.join("Library/Application Support/Everywhere")
+        home.join("Library/Application Support/Anywhere")
     } else {
-        std::env::var("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|_| home.join(".config")).join("everywhere")
+        std::env::var("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|_| home.join(".config")).join("anywhere")
     }
 }
 
@@ -129,7 +129,36 @@ pub fn path() -> PathBuf {
     dir().join("config.json")
 }
 
+/// The folder versions up to 0.1.6 used, when the app was called Everywhere.
+fn old_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        return std::env::var("APPDATA").ok().map(|a| PathBuf::from(a).join("Everywhere"));
+    }
+    #[allow(unreachable_code)]
+    {
+        let home = PathBuf::from(std::env::var("HOME").ok()?);
+        Some(if cfg!(target_os = "macos") {
+            home.join("Library/Application Support/Everywhere")
+        } else {
+            std::env::var("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|_| home.join(".config")).join("everywhere")
+        })
+    }
+}
+
+/// Moves the settings of an Everywhere install over once, so the PC code,
+/// password and saved Cloudflare key stay the same after the rename.
+fn move_old_settings() {
+    if std::env::var_os("ANYWHERE_CONFIG_DIR").is_some() || dir().exists() {
+        return;
+    }
+    if let Some(old) = old_dir().filter(|d| d.join("config.json").exists()) {
+        let _ = std::fs::rename(&old, dir());
+    }
+}
+
 pub fn load_or_create() -> Result<Config, String> {
+    move_old_settings();
     let p = path();
     match std::fs::read_to_string(&p) {
         Ok(s) => {
@@ -186,13 +215,13 @@ mod tests {
 
     #[test]
     fn save_and_load_round_trip() {
-        let d = std::env::temp_dir().join(format!("everywhere-test-{}", std::process::id()));
-        std::env::set_var("EVERYWHERE_CONFIG_DIR", &d);
+        let d = std::env::temp_dir().join(format!("anywhere-test-{}", std::process::id()));
+        std::env::set_var("ANYWHERE_CONFIG_DIR", &d);
         let c = load_or_create().unwrap();
         let again = load_or_create().unwrap();
         assert_eq!(c.pc_code, again.pc_code);
         assert_eq!(c.password, again.password);
         let _ = std::fs::remove_dir_all(&d);
-        std::env::remove_var("EVERYWHERE_CONFIG_DIR");
+        std::env::remove_var("ANYWHERE_CONFIG_DIR");
     }
 }

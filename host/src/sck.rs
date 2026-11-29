@@ -27,7 +27,7 @@ pub struct OutputIvars {
 define_class!(
     // SAFETY: NSObject has no subclassing requirements; Output has no Drop.
     #[unsafe(super(NSObject))]
-    #[name = "EverywhereStreamOutput"]
+    #[name = "AnywhereStreamOutput"]
     #[ivars = OutputIvars]
     struct Output;
 
@@ -75,7 +75,7 @@ fn describe(err: *mut NSError) -> String {
 }
 
 const NEED_PERMISSION: &str =
-    "allow Everywhere in System Settings > Privacy & Security > Screen & System Audio Recording, then restart it";
+    "allow Anywhere in System Settings > Privacy & Security > Screen & System Audio Recording, then restart it";
 
 /// The main display and its size in points.
 pub fn main_display() -> Result<(Retained<SCDisplay>, usize, usize), String> {
@@ -135,7 +135,7 @@ pub fn start(
         }
         let stream = SCStream::initWithFilter_configuration_delegate(SCStream::alloc(), &filter, &config, None);
         let output = Output::new(Box::new(callback));
-        let queue = DispatchQueue::new("everywhere.capture", DispatchQueueAttr::SERIAL);
+        let queue = DispatchQueue::new("anywhere.capture", DispatchQueueAttr::SERIAL);
         let proto = ProtocolObject::from_ref(&*output);
         stream
             .addStreamOutput_type_sampleHandlerQueue_error(proto, SCStreamOutputType::Screen, Some(&queue))

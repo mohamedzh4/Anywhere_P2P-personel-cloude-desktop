@@ -337,7 +337,7 @@ mod platform {
                     Err(e) => {
                         st.failed = true;
                         crate::say!(
-                            "cannot control the mouse and keyboard: {e}. On a Mac, allow Everywhere in \
+                            "cannot control the mouse and keyboard: {e}. On a Mac, allow Anywhere in \
                              System Settings > Privacy & Security > Accessibility, then restart it"
                         );
                     }

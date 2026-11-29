@@ -8,7 +8,7 @@ export function runLoader() {
   const el = document.getElementById('loader');
   if (!el) return;
   let seen = false;
-  try { seen = sessionStorage.getItem('everywhere.loaded') === '1'; sessionStorage.setItem('everywhere.loaded', '1'); } catch (_) {}
+  try { seen = sessionStorage.getItem('anywhere.loaded') === '1'; sessionStorage.setItem('anywhere.loaded', '1'); } catch (_) {}
   if (reduced || seen) { el.classList.add('done'); return; }
   el.addEventListener('animationend', (e) => { if (e.animationName === 'loader-bg') el.classList.add('done'); });
   // Safety net if animations are throttled (background tab).

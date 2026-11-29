@@ -17,6 +17,8 @@ const enc = new TextEncoder();
 const toHex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 const fromHex = (s) => Uint8Array.from(s.match(/../g) || [], (h) => parseInt(h, 16));
 
+// "everywhere/v1/": the app's first name, kept on the wire so older PCs can
+// still be reached (see host/src/nostr.rs).
 export function topicFor(pcCode) {
   return toHex(sha256(enc.encode(`everywhere/v1/${pcCode}`)));
 }

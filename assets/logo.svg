@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- Everywhere logo: a wine-red glass tile. Source of every icon file
+  <!-- Anywhere logo: a wine-red glass tile. Source of every icon file
        (assets/make-icons.sh). Small sizes use logo-small.svg. -->
   <defs>
     <linearGradient id="fill" x1="0" y1="0" x2="1" y2="1">

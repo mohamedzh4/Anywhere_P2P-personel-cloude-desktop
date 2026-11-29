@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-RzAL5ah1Q315YiagDEsrSlkPoOVkrvmNfyb1Z0Re9i0='; connect-src 'self' wss:; img-src 'self' data:; style-src 'self'; font-src 'self'; media-src 'self' blob:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
-<title>Everywhere</title>
+<title>Anywhere</title>
 <meta name="description" content="Use your own PC from this browser. Nothing to install.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
@@ -21,15 +21,15 @@
 </head>
 <body>
 <div id="loader" aria-hidden="true">
-  <div class="mark"><span class="a">Every</span><span class="b">Where</span></div>
+  <div class="mark"><span class="a">Any</span><span class="b">Where</span></div>
   <div class="rule"></div>
 </div>
 
-<header class="top"><div class="mark" aria-label="Everywhere"><span class="a">Every</span><span class="b">Where</span></div></header>
+<header class="top"><div class="mark" aria-label="Anywhere"><span class="a">Any</span><span class="b">Where</span></div></header>
 
 <main id="connect">
   <h1 class="headline">Your own PC,<br>in this browser</h1>
-  <p class="lede">Type the code and password shown by Everywhere on your PC. Nothing is installed or saved here; the stream goes straight to your PC, encrypted.</p>
+  <p class="lede">Type the code and password shown by Anywhere on your PC. Nothing is installed or saved here; the stream goes straight to your PC, encrypted.</p>
   <p class="warn" id="compat" hidden></p>
 
   <div class="stage">
@@ -56,7 +56,7 @@
   </div>
 
   <section class="notes">
-    <div><h2><span class="sq pc"></span> Your PC</h2><p>Runs Everywhere and checks the password itself. No server in between, no account.</p></div>
+    <div><h2><span class="sq pc"></span> Your PC</h2><p>Runs Anywhere and checks the password itself. No server in between, no account.</p></div>
     <div><h2><span class="sq web"></span> This browser</h2><p>Chrome or Edge work best. Full screen sends Esc and Alt+Tab to your PC; hold Esc to leave.</p></div>
     <div><h2>Open source</h2><p><a href="https://github.com/mohamedzh4/Everywhere_P2P-personel-cloude-desktop" target="_blank" rel="noopener">Code, downloads and how it works</a></p></div>
   </section>
@@ -78,7 +78,7 @@
     <ol>
       <li>On the PC's network, open the router's page (often <b>192.168.1.1</b> or <b>192.168.0.1</b>, or the address on its sticker) and sign in.</li>
       <li>Find <b>IPv6</b> (often under Internet, WAN or Network) and turn it on. If it asks, choose <b>Auto</b>, <b>Native</b> or <b>SLAAC/DHCPv6</b>.</li>
-      <li>Restart Everywhere on the PC. Its window then shows <b>IPv6: yes</b> under Network.</li>
+      <li>Restart Anywhere on the PC. Its window then shows <b>IPv6: yes</b> under Network.</li>
       <li>Connect from a network with IPv6 too: most 4G/5G networks have it.</li>
     </ol>
     <p class="small">No IPv6 from your provider? Ask them for a <b>public IPv4 address</b> (not "CGNAT") and keep <b>UPnP</b> on in the router: then the PC is easy to reach.</p>
@@ -90,7 +90,7 @@
       <li>Make a free account at <a href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">dash.cloudflare.com</a>.</li>
       <li>Open <b>Realtime</b> (once called Calls) &gt; <b>TURN Server</b> &gt; <b>Create</b>, and give it a name.</li>
       <li>Copy the <b>Turn Token ID</b> and the <b>API Token</b> it shows (the token is shown only once).</li>
-      <li>On the PC, in the Everywhere window, under <b>Relay</b>, choose <b>My Cloudflare</b>, paste both, then <b>Save</b> and <b>Test</b>.</li>
+      <li>On the PC, in the Anywhere window, under <b>Relay</b>, choose <b>My Cloudflare</b>, paste both, then <b>Save</b> and <b>Test</b>.</li>
     </ol>
     <p class="small">Cloudflare's free allowance is about 1,000 GB a month: hundreds of hours of streaming.</p>
   </details>

@@ -1,10 +1,10 @@
-# Everywhere for Windows
+# Anywhere for Windows
 
 Use this PC from any browser, anywhere. Nothing to install on the other laptop.
 
 ## On this PC
 
-1. Unzip and double-click **Everywhere.exe**. The Everywhere window opens.
+1. Unzip and double-click **Anywhere.exe**. The Anywhere window opens.
 2. If Windows asks about the firewall, tick **Private** and **Public**
    networks, then click **Allow access**.
 3. The window shows three things:
@@ -13,7 +13,7 @@ Use this PC from any browser, anywhere. Nothing to install on the other laptop.
    - your **password** (like `k7mq-2xpn-r4dw`)
 
 Leave the window open (minimised is fine) while you are away. Closing it stops
-Everywhere. Double-clicking Everywhere.exe again just brings the window back.
+Anywhere. Double-clicking Anywhere.exe again just brings the window back.
 
 The window also shows who is connected (with a Disconnect button), whether your
 network can be reached, and an activity log under **Activity**. If something
@@ -31,7 +31,7 @@ The same page opens at `http://127.0.0.1:47800` on this PC only.
 
 Most connections go direct. When the PC's network and the browser's are both
 "strict" (a new public port for every destination: phone hotspots, many 4G/5G
-networks, some home boxes), no direct path exists. Everywhere tries in order:
+networks, some home boxes), no direct path exists. Anywhere tries in order:
 
 1. **Direct** (and, when only one side is strict, extra port guessing, which
    often gets through).
@@ -39,7 +39,7 @@ networks, some home boxes), no direct path exists. Everywhere tries in order:
    opened on the PC, 200 guesses for the browser, the browser's nearby ports
    tried).
 3. **A relay**, when still no direct path works and you chose one. At the top of
-   the Everywhere window, under **Connection**, choose:
+   the Anywhere window, under **Connection**, choose:
    - **Direct** (the choice at every start): no relay.
    - **My Cloudflare**: your own free Cloudflare key. The
      **Set up my Cloudflare** button shows the steps; the choice switches only
@@ -55,17 +55,17 @@ networks, some home boxes), no direct path exists. Everywhere tries in order:
 
 ## Good to know
 
-- Everywhere starts with sharing **off**: click **Start sharing** at the bottom
+- Anywhere starts with sharing **off**: click **Start sharing** at the bottom
   of the window before you leave. **Stop sharing** turns access off again.
 - **Keep the password secret.** The PC code is only an address. After 5 wrong
   passwords your PC slows down answers; after 20 in a day it stops answering
   until you click **Unlock** in the window.
 - **Some networks block direct connections** (some universities, some hotels).
-  Everywhere then says so. A phone hotspot usually works.
+  Anywhere then says so. A phone hotspot usually works.
 - **Sound** needs Windows' output at 48 000 Hz (Sound settings > your speakers >
   Properties > Advanced).
 - **Programs running as administrator, the lock screen and UAC prompts** cannot
   be controlled yet.
-- Settings are in `%APPDATA%\Everywhere\config.json`, the log of the last run
-  in `%APPDATA%\Everywhere\everywhere.log`. To remove Everywhere, delete the
-  unzipped folder and `%APPDATA%\Everywhere`.
+- Settings are in `%APPDATA%\Anywhere\config.json`, the log of the last run
+  in `%APPDATA%\Anywhere\anywhere.log`. To remove Anywhere, delete the
+  unzipped folder and `%APPDATA%\Anywhere`.

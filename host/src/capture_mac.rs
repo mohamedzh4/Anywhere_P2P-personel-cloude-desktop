@@ -2,7 +2,7 @@
 //! scales the picture to the stream size and draws the mouse pointer into it.
 //!
 //! Needs the Screen Recording permission. The first time, macOS asks; after
-//! allowing it, Everywhere must be restarted.
+//! allowing it, Anywhere must be restarted.
 
 use std::sync::{Arc, Mutex};
 

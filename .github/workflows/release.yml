@@ -30,13 +30,13 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item host/target/release/everywhere-host.exe dist/Everywhere.exe
+          Copy-Item host/target/release/anywhere-host.exe dist/Anywhere.exe
           Copy-Item docs/install-windows.md dist/README.md
-          Compress-Archive -Path dist/* -DestinationPath "Everywhere-${{ github.ref_name }}-windows-x64.zip"
+          Compress-Archive -Path dist/* -DestinationPath "Anywhere-${{ github.ref_name }}-windows-x64.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: Everywhere-*-windows-x64.zip
+          path: Anywhere-*-windows-x64.zip
 
   macos:
     # Apple Silicon (every Mac since late 2020).
@@ -67,18 +67,20 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PW" "$KC" > /dev/null
           security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
           rm "$RUNNER_TEMP/cert.p12"
+          # The certificate's name is from the app's first name; renaming it
+          # would mean a new certificate and asking every Mac for permissions again.
           echo "MACOS_SIGN_IDENTITY=Everywhere Signing" >> "$GITHUB_ENV"
       - name: Package
         run: |
-          packaging/macos/make-app.sh host/target/release/everywhere-host dist
-          codesign -d -r- dist/Everywhere.app
+          packaging/macos/make-app.sh host/target/release/anywhere-host dist
+          codesign -d -r- dist/Anywhere.app
           cp docs/install-mac.md dist/README.md
-          cd dist && ditto -c -k --keepParent Everywhere.app "../Everywhere-${{ github.ref_name }}-macos-arm64.zip"
-          cd .. && zip -j "Everywhere-${{ github.ref_name }}-macos-arm64.zip" dist/README.md
+          cd dist && ditto -c -k --keepParent Anywhere.app "../Anywhere-${{ github.ref_name }}-macos-arm64.zip"
+          cd .. && zip -j "Anywhere-${{ github.ref_name }}-macos-arm64.zip" dist/README.md
       - uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: Everywhere-*-macos-arm64.zip
+          path: Anywhere-*-macos-arm64.zip
 
   linux:
     # Built on an older Ubuntu so the binary runs on older distributions too.
@@ -96,15 +98,15 @@ jobs:
         run: cargo build --release
       - name: Package
         run: |
-          mkdir -p "dist/Everywhere-${{ github.ref_name }}"
-          cp host/target/release/everywhere-host "dist/Everywhere-${{ github.ref_name }}/everywhere"
-          cp docs/install-linux.md "dist/Everywhere-${{ github.ref_name }}/README.md"
-          cp assets/icons/everywhere-256.png "dist/Everywhere-${{ github.ref_name }}/everywhere.png"
-          tar -C dist -czf "Everywhere-${{ github.ref_name }}-linux-x64.tar.gz" "Everywhere-${{ github.ref_name }}"
+          mkdir -p "dist/Anywhere-${{ github.ref_name }}"
+          cp host/target/release/anywhere-host "dist/Anywhere-${{ github.ref_name }}/anywhere"
+          cp docs/install-linux.md "dist/Anywhere-${{ github.ref_name }}/README.md"
+          cp assets/icons/anywhere-256.png "dist/Anywhere-${{ github.ref_name }}/anywhere.png"
+          tar -C dist -czf "Anywhere-${{ github.ref_name }}-linux-x64.tar.gz" "Anywhere-${{ github.ref_name }}"
       - uses: actions/upload-artifact@v4
         with:
           name: linux
-          path: Everywhere-*-linux-x64.tar.gz
+          path: Anywhere-*-linux-x64.tar.gz
 
   publish:
     needs: [windows, macos, linux]
@@ -118,4 +120,4 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" out/* --title "Everywhere ${{ github.ref_name }}" --generate-notes
+        run: gh release create "${{ github.ref_name }}" out/* --title "Anywhere ${{ github.ref_name }}" --generate-notes

@@ -3,7 +3,7 @@
 //! TURN server on Cloudflare. Used only then; everything else stays direct.
 //!
 //! Two ways to get relay logins (short-lived; the browser uses them):
-//! - "shared": Everywhere's relay (relay/ in the repo, a Cloudflare Worker).
+//! - "shared": Anywhere's relay (relay/ in the repo, a Cloudflare Worker).
 //!   The Cloudflare key stays a secret inside the Worker; it hands out logins
 //!   with limits per PC, per address and in total, so nobody can run up the
 //!   bill. This PC only knows its address.
@@ -41,9 +41,9 @@ pub fn shared_url(c: &Config) -> &str {
 /// Whether a relay can be asked for, or why not (shown to the owner).
 pub fn ready(c: &Config) -> Result<(), String> {
     match c.relay.as_str() {
-        "off" => Err("the relay is turned off in the Everywhere window".into()),
+        "off" => Err("the relay is turned off in the Anywhere window".into()),
         "own" if valid_key_id(&c.cf_turn_key_id) && valid_token(&c.cf_turn_api_token) => Ok(()),
-        "own" => Err("your Cloudflare key is not set up yet (Everywhere window, Relay)".into()),
+        "own" => Err("your Cloudflare key is not set up yet (Anywhere window, Relay)".into()),
         _ if shared_url(c).starts_with("https://") => Ok(()),
         _ => Err("the shared relay is not available yet; use your own Cloudflare key".into()),
     }
@@ -207,7 +207,7 @@ fn https_post(url: &str, headers: &[(&str, &str)], body: &str) -> Result<(u16, S
     let tls = native_tls::TlsConnector::new().map_err(|e| e.to_string())?;
     let mut tls = tls.connect(host, tcp).map_err(|e| format!("{host}: {e}"))?;
     let mut req = format!(
-        "POST {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: Everywhere/{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
+        "POST {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: Anywhere/{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
         env!("CARGO_PKG_VERSION"),
         body.len()
     );

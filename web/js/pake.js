@@ -1,5 +1,7 @@
 // Password handshake, browser side. Mirror of host/src/pake.rs; the protocol
 // is described there. test/vectors.json pins both sides to the same bytes.
+// Its labels say "everywhere" (the app's first name): part of the wire
+// protocol, kept so older PCs still match.
 
 import { ristretto255, ristretto255_hasher } from '@noble/curves/ed25519.js';
 import { bytesToNumberLE } from '@noble/curves/utils.js';

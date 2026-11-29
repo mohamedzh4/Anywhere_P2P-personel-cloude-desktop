@@ -25,9 +25,9 @@ fn check(name: &str, ok: bool, detail: &str, fix: Option<&str>) -> Check {
 }
 
 /// Check everything; on macOS `ask` also shows the system prompts (not when
-/// EVERYWHERE_NO_PROMPT is set, for test runs from a terminal or an IDE).
+/// ANYWHERE_NO_PROMPT is set, for test runs from a terminal or an IDE).
 pub fn check_all(ask: bool) -> Vec<Check> {
-    let ask = ask && std::env::var_os("EVERYWHERE_NO_PROMPT").is_none();
+    let ask = ask && std::env::var_os("ANYWHERE_NO_PROMPT").is_none();
     #[cfg(target_os = "macos")]
     return mac::check_all(ask);
     #[cfg(target_os = "linux")]
@@ -142,7 +142,7 @@ mod mac {
     pub fn check_all(ask: bool) -> Vec<Check> {
         let mut screen = unsafe { CGPreflightScreenCaptureAccess() };
         if !screen && ask {
-            // Shows the system prompt and adds Everywhere to the list.
+            // Shows the system prompt and adds Anywhere to the list.
             screen = unsafe { CGRequestScreenCaptureAccess() };
         }
         let input = accessibility(ask && screen);
@@ -153,7 +153,7 @@ mod mac {
                 check(
                     "Screen & sound",
                     false,
-                    "Not allowed yet: turn on Everywhere in Screen & System Audio Recording, then restart Everywhere. Already on? After an update, remove Everywhere from the list (−), add it again, then restart.",
+                    "Not allowed yet: turn on Anywhere in Screen & System Audio Recording, then restart Anywhere. Already on? After an update, remove Anywhere from the list (−), add it again, then restart.",
                     Some("screen"),
                 )
             },
@@ -163,7 +163,7 @@ mod mac {
                 check(
                     "Mouse & keyboard",
                     false,
-                    "Not allowed yet: turn on Everywhere in Accessibility. Already on? After an update, remove Everywhere from the list (−) and add it again.",
+                    "Not allowed yet: turn on Anywhere in Accessibility. Already on? After an update, remove Anywhere from the list (−) and add it again.",
                     Some("accessibility"),
                 )
             },
@@ -174,7 +174,7 @@ mod mac {
                 check(
                     "Install",
                     false,
-                    "Opened from the download folder: macOS runs it from a hidden copy, and permissions may not stick. Quit, drag Everywhere.app to Applications, and open it from there.",
+                    "Opened from the download folder: macOS runs it from a hidden copy, and permissions may not stick. Quit, drag Anywhere.app to Applications, and open it from there.",
                     None,
                 ),
             );

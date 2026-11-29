@@ -1,9 +1,9 @@
-# Everywhere's shared relay
+# Anywhere's shared relay
 
 A tiny Cloudflare Worker. When both networks are strict (both give a new
 public port for every destination, as phone hotspots and many 4G/5G networks
 do), no direct path exists and the stream must go through a TURN relay. An
-Everywhere PC then asks this Worker for a short-lived Cloudflare TURN login
+Anywhere PC then asks this Worker for a short-lived Cloudflare TURN login
 and hands it to the browser, sealed with the session key. Everything else
 stays direct and never comes here.
 
@@ -40,7 +40,7 @@ Real sessions are mostly shorter and lighter. Also set a **billing
 notification** in the Cloudflare dashboard. `ENABLED = "no"` and a redeploy
 stops the shared relay at once.
 
-People who need more use their own free key (Everywhere window > Relay > My
+People who need more use their own free key (Anywhere window > Relay > My
 Cloudflare), which never touches this Worker.
 
 ## Deploy (once, about 10 minutes)
@@ -105,5 +105,5 @@ the filtering of port 53 (browsers block it) and the off switch.
 `POST /ice` with `{"id": "<32 hex>", "v": "<app version>"}`:
 
 - `200 {"iceServers": [...], "ttl": 3600, "used": 3, "limit": 10}`
-- `429 {"message": "..."}` when a limit is reached (shown in the Everywhere window)
+- `429 {"message": "..."}` when a limit is reached (shown in the Anywhere window)
 - `503` when switched off, `400` for a bad request

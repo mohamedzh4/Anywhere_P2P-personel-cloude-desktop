@@ -1,4 +1,4 @@
-//! Updates. Everywhere looks for a newer GitHub release at start and every few
+//! Updates. Anywhere looks for a newer GitHub release at start and every few
 //! hours; the window then offers it.
 //!
 //! On a Mac, "Update" installs it in place: download (curl, so the file gets
@@ -137,7 +137,7 @@ mod mac {
     use std::path::{Path, PathBuf};
     use std::process::Command;
 
-    /// This app's bundle (…/Everywhere.app).
+    /// This app's bundle (…/Anywhere.app).
     fn bundle() -> Option<PathBuf> {
         let exe = std::env::current_exe().ok()?;
         let app = exe.parent()?.parent()?.parent()?.to_path_buf();
@@ -155,16 +155,16 @@ mod mac {
 
     pub fn blocker() -> Option<String> {
         let Some(app) = bundle() else {
-            return Some("not running as Everywhere.app".into());
+            return Some("not running as Anywhere.app".into());
         };
         if app.to_string_lossy().contains("/AppTranslocation/") {
-            return Some("move Everywhere to Applications first".into());
+            return Some("move Anywhere to Applications first".into());
         }
         if requirement(&app).is_none() {
             return Some("this version cannot update itself; download the new one once by hand".into());
         }
         let dir = app.parent()?;
-        let probe = dir.join(".everywhere-write-test");
+        let probe = dir.join(".anywhere-write-test");
         if std::fs::create_dir(&probe).is_err() {
             return Some(format!("cannot write to {}", dir.display()));
         }
@@ -188,10 +188,10 @@ mod mac {
         if let Some(why) = blocker() {
             return Err(why);
         }
-        let app = bundle().ok_or("not running as Everywhere.app")?;
+        let app = bundle().ok_or("not running as Anywhere.app")?;
         let req = requirement(&app).ok_or("not signed with a certificate")?;
         // Next to the app, so the final swap is a rename on the same disk.
-        let work = app.parent().ok_or("no folder")?.join(format!(".everywhere-update-{}", std::process::id()));
+        let work = app.parent().ok_or("no folder")?.join(format!(".anywhere-update-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&work);
         std::fs::create_dir(&work).map_err(|e| e.to_string())?;
         let result = (|| {
@@ -204,9 +204,15 @@ mod mac {
             )?;
             step("checking");
             run("/usr/bin/ditto", &["-x", "-k", &zip.to_string_lossy(), &unpacked.to_string_lossy()])?;
-            let new = unpacked.join("Everywhere.app");
+            let new = unpacked.join("Anywhere.app");
             if !new.is_dir() {
-                return Err("the download has no Everywhere.app".into());
+                return Err("the download has no Anywhere.app".into());
+            }
+            // Installed as Anywhere.app, also when the old one was still
+            // called Everywhere.app (same app id and certificate).
+            let target = app.with_file_name("Anywhere.app");
+            if target != app && target.exists() {
+                return Err(format!("{} is in the way", target.display()));
             }
             // Same certificate and app id as this one, and intact.
             run(
@@ -217,14 +223,14 @@ mod mac {
             step("installing");
             let old = work.join("old.app");
             std::fs::rename(&app, &old).map_err(|e| format!("cannot move the old app: {e}"))?;
-            if let Err(e) = std::fs::rename(&new, &app) {
+            if let Err(e) = std::fs::rename(&new, &target) {
                 let _ = std::fs::rename(&old, &app);
                 return Err(format!("cannot put the new app in place: {e}"));
             }
-            Ok(())
+            Ok(target)
         })();
         let _ = std::fs::remove_dir_all(&work);
-        result.map(|()| app)
+        result
     }
 }
 

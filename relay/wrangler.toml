@@ -1,4 +1,4 @@
-# Everywhere's shared relay (a Cloudflare Worker). Deploy: see README.md.
+# Anywhere's shared relay (a Cloudflare Worker). Deploy: see README.md.
 name = "everywhere-relay"
 main = "worker.js"
 compatibility_date = "2025-09-01"

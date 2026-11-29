@@ -1,4 +1,4 @@
-# Everywhere: what we take from Sunshine and Moonlight
+# Anywhere: what we take from Sunshine and Moonlight
 
 Date: 2026-11-24. Status: analysis, nothing built.
 
@@ -19,13 +19,13 @@ Moonlight talks to Sunshine with raw UDP (RTP-like video, ENet control), plus
 HTTP/HTTPS and RTSP for setup. A web page can do none of that. A browser can
 only send real-time data through:
 
-| Browser API | Gets through home NAT / CGNAT? | Verdict for Everywhere |
+| Browser API | Gets through home NAT / CGNAT? | Verdict for Anywhere |
 |---|---|---|
 | **WebRTC** (RTP media + SCTP data channels, ICE, DTLS) | **Yes.** ICE does hole punching through NAT and firewalls | **Our transport** |
 | WebTransport (QUIC) | No. Needs the PC to be a reachable server with a real TLS certificate; no hole punching | Rejected for version 1 |
 | WebSocket (TCP) | Only through a public relay | Last-resort fallback, later |
 
-So Everywhere uses **WebRTC**, and every Sunshine/Moonlight idea is mapped onto
+So Anywhere uses **WebRTC**, and every Sunshine/Moonlight idea is mapped onto
 WebRTC's standard pieces instead of a custom UDP protocol. This is also what
 browser cloud-gaming services use, so the browser side is well-trodden.
 
@@ -44,9 +44,9 @@ browser cloud-gaming services use, so the browser side is well-trodden.
 Sunshine does by hand for free. B stays as an experiment we build only if
 measurements (plan phase 5) show A is clearly slower.
 
-## 3. Part by part: Sunshine/Moonlight → Everywhere
+## 3. Part by part: Sunshine/Moonlight → Anywhere
 
-| Part | Sunshine / Moonlight | Everywhere | Why |
+| Part | Sunshine / Moonlight | Anywhere | Why |
 |---|---|---|---|
 | Finding the PC | mDNS on LAN, or type an IP | **PC code** (9 digits) → meeting point on public Nostr relays | Works behind CGNAT, no server of ours |
 | Pairing | 4-digit PIN once, client certificate kept forever | **Password checked by the PC with a PAKE** (CPace or SPAKE2) every session | Nothing secret is kept on a friend's laptop |

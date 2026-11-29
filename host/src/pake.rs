@@ -4,6 +4,10 @@
 //! The same construction is in `web/js/pake.js`; `web/test/vectors.json` pins
 //! both to identical bytes. Change one, change both, regenerate the vectors.
 //!
+//! The labels below still say "everywhere" (the app's first name): they are
+//! part of the wire protocol, and changing them would cut off every PC that
+//! runs an older version.
+//!
 //! Protocol (browser = initiator "B", host = responder "H"):
 //!   sid      16 random bytes chosen by B
 //!   G        = RFC 9496 element derivation of SHA-512(

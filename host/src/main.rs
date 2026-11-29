@@ -1,10 +1,10 @@
-//! Everywhere host: use this PC from any browser, anywhere, with no server.
+//! Anywhere host: use this PC from any browser, anywhere, with no server.
 //!
-//!   everywhere-host                 run: meeting point + status page
-//!   everywhere-host lan [options]   LAN test mode (phase 1): the browser loads
+//!   anywhere-host                 run: meeting point + status page
+//!   anywhere-host lan [options]   LAN test mode (phase 1): the browser loads
 //!                                   a test page from this PC, no relays
-//!   everywhere-host show            print the PC code, password, settings file
-//!   everywhere-host new-password    make a new password
+//!   anywhere-host show            print the PC code, password, settings file
+//!   anywhere-host new-password    make a new password
 //!
 //! LAN options: --port 8080 --size 1280x720 --fps 60 --bitrate 8 --bind IP
 //!              --no-pacing --source pattern|screen
@@ -74,7 +74,7 @@ fn main() {
     }
 }
 
-const HELP: &str = "everywhere-host [run | lan | show | new-password]
+const HELP: &str = "anywhere-host [run | lan | show | new-password]
 
   run            (default) wait for browsers through the meeting point
   lan            LAN test mode: open the printed URL on the same network
@@ -122,7 +122,7 @@ fn run() -> Result<(), String> {
     let server = match tiny_http::Server::http(("127.0.0.1", status_port)) {
         Ok(s) => s,
         Err(_) => {
-            println!("Everywhere is already running on this PC.");
+            println!("Anywhere is already running on this PC.");
             return ui::run_window(status_port).or_else(|_| {
                 ui::open_in_browser(&format!("http://127.0.0.1:{status_port}/"));
                 Ok(())
@@ -130,7 +130,7 @@ fn run() -> Result<(), String> {
         }
     };
     logbook::open_file();
-    say!("Everywhere host {}", env!("CARGO_PKG_VERSION"));
+    say!("Anywhere host {}", env!("CARGO_PKG_VERSION"));
     say!("  On any laptop open  {}", c.web_url);
     say!("  PC code             {}", config::pretty_code(&c.pc_code));
     // Console only: the log can be copied and sent to someone.
@@ -276,7 +276,7 @@ fn lan(args: &[String]) -> Result<(), String> {
     o.bind = Some(ip);
     let token = hex::encode(pake::random_bytes::<16>());
     let server = Server::http(("0.0.0.0", port)).map_err(|e| format!("cannot listen on port {port}: {e}"))?;
-    println!("Everywhere host, LAN test mode");
+    println!("Anywhere host, LAN test mode");
     println!("Open in a browser on this network:\n\n    http://{ip}:{port}/?t={token}\n");
     println!(
         "Stream: {} {}x{} @ {} fps, up to {:.0} Mbit/s, pacing {}",

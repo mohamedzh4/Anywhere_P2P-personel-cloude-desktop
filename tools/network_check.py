@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Everywhere network check: which connection paths will work from this machine.
+"""Anywhere network check: which connection paths will work from this machine.
 
 Run on the home PC (the host) and on a client network (university, friend's
 Wi-Fi). Standard library only, works on Windows, macOS and Linux:
@@ -54,7 +54,7 @@ def http_trace(url: str, timeout: float = 5.0) -> dict | None:
         # The IP-literal URLs present a cert for one.one.one.one; skip host check.
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
-        req = urllib.request.Request(url, headers={"User-Agent": "everywhere-netcheck"})
+        req = urllib.request.Request(url, headers={"User-Agent": "anywhere-netcheck"})
         with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
             body = r.read().decode()
         return dict(line.split("=", 1) for line in body.splitlines() if "=" in line)
@@ -209,7 +209,7 @@ def main() -> int:
     report["stun_ipv6"] = stun_mapping(socket.AF_INET6, addrs) if socket.has_ipv6 else {"ok": False}
     report["tcp_443"] = tcp_ok("1.1.1.1", 443)
 
-    # Which Everywhere paths look possible from here.
+    # Which Anywhere paths look possible from here.
     paths = []
     if report["public_ipv6"] and report["local_global_ipv6"]:
         paths.append("direct IPv6 (no NAT; firewall hole punched by WebRTC)")
@@ -229,7 +229,7 @@ def main() -> int:
         print(json.dumps(report, indent=2))
         return 0
 
-    print(f"Everywhere network check  ({report['machine']})\n")
+    print(f"Anywhere network check  ({report['machine']})\n")
     print(f"Public IPv4 ........ {report['public_ipv4'] or 'none'}")
     print(f"Public IPv6 ........ {report['public_ipv6'] or 'none'}")
     print(f"Global IPv6 on NIC . {', '.join(report['local_global_ipv6']) or 'none'}")

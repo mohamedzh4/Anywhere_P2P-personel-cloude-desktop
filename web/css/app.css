@@ -1,4 +1,4 @@
-/* Everywhere web client. Editorial and quiet: white space, hairline rules,
+/* Anywhere web client. Editorial and quiet: white space, hairline rules,
    light uppercase headings, solid colour chips, small squares as the only
    marks. Font: Figtree (SIL OFL, web/vendor/fonts). */
 
@@ -56,7 +56,7 @@ body {
 .sq.web { background: var(--slate); }
 
 /* ---------- wordmark (text only) ---------- */
-.mark { display: inline-flex; gap: .9em; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.mark { display: inline-flex; gap: 0; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
 .mark .a { font-weight: 300; }
 .mark .b { font-weight: 600; }
 
