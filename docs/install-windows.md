@@ -8,7 +8,7 @@ Use this PC from any browser, anywhere. Nothing to install on the other laptop.
 2. If Windows asks about the firewall, tick **Private** and **Public**
    networks, then click **Allow access**.
 3. The window shows three things:
-   - the web page to open (https://mohamedzh4.github.io/Everywhere_P2P-personel-cloude-desktop/)
+   - the web page to open (https://mohamedzh4.github.io/Anywhere_P2P-personel-cloude-desktop/)
    - your **PC code** (like `482-913-007`)
    - your **password** (like `k7mq-2xpn-r4dw`)
 

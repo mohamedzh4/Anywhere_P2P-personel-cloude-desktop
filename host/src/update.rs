@@ -15,7 +15,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::process::Command;
 
-pub const REPO: &str = "mohamedzh4/Everywhere_P2P-personel-cloude-desktop";
+pub const REPO: &str = "mohamedzh4/Anywhere_P2P-personel-cloude-desktop";
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Info {

@@ -5,7 +5,7 @@
 Use your own PC (Windows, Mac or Linux) from any browser, anywhere. No
 server, no account, nothing to install on the laptop. Free and open source (MIT).
 
-**Downloads:** [Releases](https://github.com/mohamedzh4/Everywhere_P2P-personel-cloude-desktop/releases) ·
+**Downloads:** [Releases](https://github.com/mohamedzh4/Anywhere_P2P-personel-cloude-desktop/releases) ·
 install guides for [Windows](docs/install-windows.md), [Mac](docs/install-mac.md), [Linux](docs/install-linux.md).
 
 **Status: works end to end on one network; first tests across real networks
@@ -81,10 +81,10 @@ permission prompts in test runs.
 
 ## Publishing
 
-Repo: https://github.com/mohamedzh4/Everywhere_P2P-personel-cloude-desktop
+Repo: https://github.com/mohamedzh4/Anywhere_P2P-personel-cloude-desktop
 
 1. Settings > Pages > Source: **GitHub Actions**. Pushing to `main` publishes
-   `web/` at https://mohamedzh4.github.io/Everywhere_P2P-personel-cloude-desktop/. A fork under another name must change
+   `web/` at https://mohamedzh4.github.io/Anywhere_P2P-personel-cloude-desktop/. A fork under another name must change
    `DEFAULT_WEB_URL` in `host/src/config.rs` and the source link in
    `web/index.html`.
 2. `git tag v0.1.2 && git push origin v0.1.2` builds Windows, macOS and Linux

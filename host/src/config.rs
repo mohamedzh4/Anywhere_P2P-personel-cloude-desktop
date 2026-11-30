@@ -69,7 +69,8 @@ impl Default for Config {
     }
 }
 
-pub const DEFAULT_WEB_URL: &str = "https://mohamedzh4.github.io/Everywhere_P2P-personel-cloude-desktop/";
+pub const DEFAULT_WEB_URL: &str = "https://mohamedzh4.github.io/Anywhere_P2P-personel-cloude-desktop/";
+const OLD_WEB_URL: &str = "https://mohamedzh4.github.io/Everywhere_P2P-personel-cloude-desktop/";
 
 pub fn new_pc_code() -> String {
     let n = u64::from_le_bytes(random_bytes::<8>()) % 1_000_000_000;
@@ -162,11 +163,17 @@ pub fn load_or_create() -> Result<Config, String> {
     let p = path();
     match std::fs::read_to_string(&p) {
         Ok(s) => {
-            let c: Config =
+            let mut c: Config =
                 serde_json::from_str(&s).map_err(|e| format!("{}: {e}", p.display()))?;
+            // The website moved when the repository was renamed (Everywhere ->
+            // Anywhere); the old address no longer works.
+            let moved = c.web_url == OLD_WEB_URL;
+            if moved {
+                c.web_url = DEFAULT_WEB_URL.into();
+            }
             // Settings added in a newer version get their defaults saved, so
             // the random relay id stays the same from now on.
-            if !s.contains("\"relay_id\"") {
+            if moved || !s.contains("\"relay_id\"") {
                 save(&c)?;
             }
             Ok(c)

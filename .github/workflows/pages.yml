@@ -1,5 +1,5 @@
 # Publishes web/ to GitHub Pages:
-# https://mohamedzh4.github.io/Everywhere_P2P-personel-cloude-desktop/
+# https://mohamedzh4.github.io/Anywhere_P2P-personel-cloude-desktop/
 # Build and deploy are separate jobs (as in GitHub's own template): the deploy
 # job starts only after the uploaded site is finalised, which avoids
 # "No artifacts named github-pages were found" when both run in one job.

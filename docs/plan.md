@@ -15,7 +15,7 @@ Sunshine/Moonlight). Labels: **Measured** / **Estimate** as there.
 2. Click "Allow" on the Windows firewall prompt.
 3. The tray app shows a **PC code** (`482-913-007`) and a **password**
    (generated, can be changed), with copy buttons.
-4. On any laptop, open **https://mohamedzh4.github.io/Everywhere_P2P-personel-cloude-desktop/**, type
+4. On any laptop, open **https://mohamedzh4.github.io/Anywhere_P2P-personel-cloude-desktop/**, type
    the code and password, click Connect. Fullscreen, play.
 
 No account, no router settings, no ISP call, no server.
@@ -168,4 +168,4 @@ Each phase ends with a test that runs on real hardware, written in
 3. **Host is Windows only** at first, whole desktop, no VM.
 4. **Licence**: MIT or Apache-2.0.
 5. **Repo**: a new public GitHub repo `anywhere` (so Pages gives
-   https://mohamedzh4.github.io/Everywhere_P2P-personel-cloude-desktop/), with this folder as the starting point. Done: https://github.com/mohamedzh4/Everywhere_P2P-personel-cloude-desktop
+   https://mohamedzh4.github.io/Anywhere_P2P-personel-cloude-desktop/), with this folder as the starting point. Done: https://github.com/mohamedzh4/Anywhere_P2P-personel-cloude-desktop
