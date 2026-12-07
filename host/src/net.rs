@@ -2,7 +2,7 @@
 //! punching), UPnP port mapping. Every candidate found here is offered to the
 //! browser; WebRTC's ICE tries them all and the fastest working one wins.
 
-use std::net::{IpAddr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::time::{Duration, Instant};
 
 /// The address this machine uses to reach the internet over IPv4 (no packet
@@ -283,6 +283,139 @@ fn candidates(sdp: &str) -> impl Iterator<Item = (IpAddr, u16, &str)> {
     })
 }
 
+// ---- the browser's hidden local address (mDNS) ----
+//
+// Browsers hide their local address behind a random name such as
+// "3f2c…-…-….local" and answer questions about it on the local network
+// (multicast DNS). Without it, two devices behind the same internet
+// connection can only reach each other through the router's "hairpin",
+// which many routers and phone hotspots do not allow.
+
+/// The browser's `.local` host candidates: (name, port).
+pub fn mdns_candidates(sdp: &str) -> Vec<(String, u16)> {
+    sdp.lines()
+        .filter_map(|line| {
+            let f: Vec<&str> = line.trim().strip_prefix("a=candidate:")?.split_whitespace().collect();
+            if f.len() < 8 || !f[2].eq_ignore_ascii_case("udp") || f[6] != "typ" || f[7] != "host" {
+                return None;
+            }
+            let name = f[4].to_ascii_lowercase();
+            let ok = name.ends_with(".local")
+                && name.len() <= 100
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.');
+            ok.then(|| Some((name, f[5].parse().ok()?)))?
+        })
+        .collect()
+}
+
+/// An mDNS question for `name` (type A). It asks for the usual answer to the
+/// whole network: browsers do not send a direct ("unicast") one, and on a
+/// shared port a direct answer would reach only one listener.
+fn mdns_query(name: &str) -> Vec<u8> {
+    let mut q = vec![0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    for label in name.trim_end_matches('.').split('.') {
+        q.push(label.len() as u8);
+        q.extend_from_slice(label.as_bytes());
+    }
+    q.extend_from_slice(&[0, 0, 1, 0, 1]);
+    q
+}
+
+/// Reads a (possibly compressed) DNS name at `pos`; returns it and the
+/// position after it.
+fn dns_name(msg: &[u8], mut pos: usize) -> Option<(String, usize)> {
+    let mut labels = Vec::new();
+    let mut end = None;
+    for _ in 0..64 {
+        let len = *msg.get(pos)? as usize;
+        if len == 0 {
+            return Some((labels.join("."), end.unwrap_or(pos + 1)));
+        }
+        if len & 0xC0 == 0xC0 {
+            let ptr = ((len & 0x3F) << 8) | *msg.get(pos + 1)? as usize;
+            end.get_or_insert(pos + 2);
+            pos = ptr;
+            continue;
+        }
+        let label = msg.get(pos + 1..pos + 1 + len)?;
+        labels.push(String::from_utf8_lossy(label).to_ascii_lowercase());
+        pos += 1 + len;
+    }
+    None
+}
+
+/// The IPv4 address an mDNS answer gives for `name`, if any.
+fn mdns_answer(msg: &[u8], name: &str) -> Option<Ipv4Addr> {
+    let count = |i: usize| -> Option<usize> { Some(u16::from_be_bytes([*msg.get(i)?, *msg.get(i + 1)?]) as usize) };
+    let (qd, an) = (count(4)?, count(6)? + count(8)? + count(10)?);
+    let mut pos = 12;
+    for _ in 0..qd {
+        pos = dns_name(msg, pos)?.1 + 4;
+    }
+    for _ in 0..an {
+        let (n, p) = dns_name(msg, pos)?;
+        let typ = count(p)?;
+        let len = count(p + 8)?;
+        let data = msg.get(p + 10..p + 10 + len)?;
+        if typ == 1 && len == 4 && n == name.trim_end_matches('.') {
+            return Some(Ipv4Addr::new(data[0], data[1], data[2], data[3]));
+        }
+        pos = p + 10 + len;
+    }
+    None
+}
+
+/// A socket on the mDNS port that hears the group's traffic, shared with the
+/// system's own mDNS service.
+fn mdns_socket() -> Option<UdpSocket> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let s = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP)).ok()?;
+    s.set_reuse_address(true).ok()?;
+    #[cfg(unix)]
+    let _ = s.set_reuse_port(true);
+    s.bind(&SocketAddr::from(([0, 0, 0, 0], 5353)).into()).ok()?;
+    let iface = match local_ipv4() {
+        Some(IpAddr::V4(v)) => v,
+        _ => Ipv4Addr::UNSPECIFIED,
+    };
+    s.join_multicast_v4(&Ipv4Addr::new(224, 0, 0, 251), &iface).ok()?;
+    let _ = s.set_multicast_if_v4(&iface);
+    let _ = s.set_multicast_loop_v4(true);
+    Some(s.into())
+}
+
+/// Asks the local network for the browser's `.local` names; returns the
+/// addresses found within `wait`.
+pub fn resolve_mdns(names: &[(String, u16)], wait: Duration) -> Vec<SocketAddr> {
+    let mut out = Vec::new();
+    // Browsers answer to the whole network, so listen where answers go (port
+    // 5353, the mDNS group); a plain socket hears direct answers only.
+    let Some(sock) = mdns_socket().or_else(|| UdpSocket::bind("0.0.0.0:0").ok()) else { return out };
+    let _ = sock.set_multicast_ttl_v4(255);
+    let group = SocketAddr::from(([224, 0, 0, 251], 5353));
+    for (name, _) in names {
+        let _ = sock.send_to(&mdns_query(name), group);
+    }
+    let until = Instant::now() + wait;
+    let mut buf = [0u8; 1500];
+    while out.len() < names.len() {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() || sock.set_read_timeout(Some(left)).is_err() {
+            break;
+        }
+        let Ok((n, _)) = sock.recv_from(&mut buf) else { break };
+        for (name, port) in names {
+            if let Some(ip) = mdns_answer(&buf[..n], name) {
+                let a = SocketAddr::new(IpAddr::V4(ip), *port);
+                if !out.contains(&a) {
+                    out.push(a);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Ports to open towards a strict browser, nearest to the ones it showed
 /// first (mobile carriers often hand each phone a block of nearby ports),
 /// at most `max`.
@@ -506,6 +639,23 @@ a=candidate:5 1 udp 1686052607 2001:db8::5 40003 typ srflx raddr :: rport 0\r\n"
         assert_eq!(p, vec![40002, 40004, 40006]);
         assert_eq!(predicted_ports(&PortPattern::Sequential { step: 1, last: 65534 }, 5), vec![65535]);
         assert!(predicted_ports(&PortPattern::Random, 5).is_empty());
+    }
+
+    #[test]
+    fn reads_mdns_answers() {
+        let sdp = "a=candidate:1 1 udp 2122260223 3f2c1a7e-1111-2222-3333-444455556666.local 50000 typ host generation 0\r\n\
+                   a=candidate:2 1 udp 1686052607 196.64.65.179 61709 typ srflx raddr 0.0.0.0 rport 0\r\n";
+        let names = mdns_candidates(sdp);
+        assert_eq!(names, vec![("3f2c1a7e-1111-2222-3333-444455556666.local".to_string(), 50000)]);
+        // An answer that repeats the question, then the A record by pointer.
+        let name = &names[0].0;
+        let q = mdns_query(name);
+        let mut msg = vec![0, 0, 0x84, 0, 0, 1, 0, 1, 0, 0, 0, 0];
+        msg.extend_from_slice(&q[12..]);
+        msg.extend_from_slice(&[0xC0, 12, 0, 1, 0x80, 1, 0, 0, 0, 120, 0, 4, 192, 168, 137, 7]);
+        assert_eq!(mdns_answer(&msg, name), Some(Ipv4Addr::new(192, 168, 137, 7)));
+        assert_eq!(mdns_answer(&msg, "other.local"), None);
+        assert!(mdns_answer(&msg[..20], name).is_none(), "cut short");
     }
 
     #[test]

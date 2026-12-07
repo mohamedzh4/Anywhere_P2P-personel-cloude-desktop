@@ -38,6 +38,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>${VERSION}</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Anywhere looks for the browser on this network, so a laptop or phone in the same place connects directly.</string>
   <key>NSScreenCaptureUsageDescription</key>
   <string>Anywhere shows this Mac's screen in your own browser when you connect from another computer.</string>
 </dict>

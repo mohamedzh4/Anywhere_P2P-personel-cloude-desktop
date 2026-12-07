@@ -235,6 +235,25 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
     let mut birthday: Vec<UdpSocket> = Vec::new();
     if opts.bind.is_none() {
         probe_strict_browser(&mut rtc, offer_sdp);
+        // Same internet connection (same public address), or no public
+        // address from the browser: it is probably on this network. Look up
+        // its hidden local address, so the path stays inside the network.
+        let same_ip = mapped.is_some_and(|m| browser.iter().any(|(ip, _)| *ip == m.ip()));
+        let names = net::mdns_candidates(offer_sdp);
+        if !names.is_empty() && (same_ip || browser.is_empty()) {
+            let found = net::resolve_mdns(&names, Duration::from_millis(900));
+            for a in &found {
+                if let Ok(c) = Candidate::host(*a, "udp") {
+                    rtc.add_remote_candidate(c);
+                }
+            }
+            if found.is_empty() {
+                crate::say!("  browser on this network: its local address did not answer (mDNS); trying through the router");
+            } else {
+                let list = found.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(", ");
+                crate::say!("  browser on this network: local {list}");
+            }
+        }
         match plan {
             net::Plan::Direct => {}
             net::Plan::Spray => crate::say!("  plan: this PC also opens its side to the browser's nearby ports"),
