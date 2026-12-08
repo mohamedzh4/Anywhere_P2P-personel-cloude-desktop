@@ -1,6 +1,6 @@
 [package]
 name = "anywhere-host"
-version = "0.1.8"
+version = "0.1.9"
 edition = "2021"
 license = "MIT"
 description = "Anywhere host: use this PC from any browser, over WebRTC, with no server"
