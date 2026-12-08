@@ -122,6 +122,20 @@
   .big { font-size: 30px; font-weight: 500; letter-spacing: .05em; font-variant-numeric: tabular-nums; user-select: all; }
   .link { font-size: 13px; word-break: break-all; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  /* on/off switches */
+  .toggle { display: flex; align-items: center; gap: 12px; padding: 10px 0; cursor: pointer; }
+  .toggle + .toggle { border-top: 1px solid var(--hair); }
+  .toggle .t { flex: 1; display: grid; gap: 2px; }
+  .toggle .t b { font-weight: 500; font-size: 14px; }
+  .toggle .t span { color: var(--mute); font-size: 12.5px; }
+  .toggle input { appearance: none; flex: none; width: 42px; height: 25px; border-radius: 13px; background: var(--fill);
+    position: relative; cursor: pointer; transition: background .2s; margin: 0; }
+  .toggle input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 21px; height: 21px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .2s; }
+  .toggle input:checked { background: var(--green); }
+  .toggle input:checked::after { transform: translateX(17px); }
+  .toggle input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { .toggle input, .toggle input::after { transition: none; } }
   .dim { opacity: .45; filter: saturate(.4); transition: opacity .3s; }
 
   /* ---------- Apple-style buttons ---------- */
@@ -275,6 +289,14 @@
       <div class="link" id="url">…</div>
       <div class="row"><button class="btn filled" id="open">Open</button><button class="btn" id="copy-url">Copy link</button></div>
     </div>
+  </section>
+
+  <section class="glass card" id="share-card">
+    <h2>What the other computer may use</h2>
+    <p class="sub" style="margin-bottom:4px">Screen, sound, mouse and keyboard always. These two only if you allow them; you can switch them off at any time, even during a session.</p>
+    <label class="toggle"><span class="t"><b>Clipboard</b><span>Copy on one computer, paste on the other (text).</span></span><input type="checkbox" id="allow-clip" role="switch"></label>
+    <label class="toggle"><span class="t"><b>Files</b><span>Files dropped in the browser are saved in <span id="share-folder">Downloads/Anywhere</span>. Files you put in its "Send to browser" folder go to the browser.</span></span><input type="checkbox" id="allow-files" role="switch"></label>
+    <div class="row"><button class="btn" id="open-folder">Open the folder</button></div>
   </section>
 
   <section class="glass card">
@@ -459,6 +481,11 @@ async function refresh() {
   $('code').textContent = s.pc_code;
   $('pw').textContent = shown ? s.password : '••••-••••-••••';
   $('url').textContent = s.web_url;
+  if (s.share && !sharePending) {
+    $('allow-clip').checked = s.share.clipboard;
+    $('allow-files').checked = s.share.files;
+    $('share-folder').textContent = s.share.folder;
+  }
 
   const x = s.session;
   const reachable = s.relays_up > 0;
@@ -607,6 +634,18 @@ $('newpw').onclick = () => {
   ask('Make a new password?', 'The old one stops working and anyone connected is disconnected.', 'Make new')
     .then((yes) => yes && api('/api/new-password', 'POST').then(() => { toast('New password made'); refresh(); }));
 };
+// ---- clipboard and files ----
+var sharePending = false; // var: refresh() may run before this line
+for (const [id, key, name] of [['allow-clip', 'clipboard', 'Clipboard'], ['allow-files', 'files', 'Files']]) {
+  $(id).onchange = async () => {
+    const on = $(id).checked;
+    sharePending = true;
+    try { await post('/api/share', { [key]: on }); toast(`${name} ${on ? 'allowed' : 'off'}`); }
+    catch (_) { $(id).checked = !on; toast('Could not change it'); }
+    finally { sharePending = false; refresh(); }
+  };
+}
+$('open-folder').onclick = () => api('/api/open-folder', 'POST');
 // ---- relay choice and its popups ----
 function sheet(id, on) {
   $(id).classList.toggle('on', on);

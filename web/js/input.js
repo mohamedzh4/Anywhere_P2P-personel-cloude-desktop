@@ -62,8 +62,11 @@ const clamp16 = (v) => Math.max(-32768, Math.min(32767, Math.round(v)));
  * once per animation frame-ish tick (every 4 ms), like Moonlight's batching:
  * fewer packets, no queue building up, nothing lost.
  */
-export function attachInput(video, fast, reliable) {
+export function attachInput(video, fast, reliable, hooks = {}) {
   let dx = 0, dy = 0;
+  // While the browser's clipboard goes to the PC (Ctrl/Cmd+V), later keys
+  // wait behind it so the PC pastes the new text, in the right order.
+  let gate = null;
   const down = new Set();
   const send = (ch, data) => { if (ch.readyState === 'open') ch.send(data); };
   const locked = () => document.pointerLockElement === video;
@@ -83,6 +86,7 @@ export function attachInput(video, fast, reliable) {
     send(fast, toAbs(p));
   };
   const onDown = (e) => {
+    hooks.onGesture?.();
     if (!locked()) {
       // First click captures the mouse (raw movement for games).
       video.requestPointerLock?.({ unadjustedMovement: true })?.catch?.(() => video.requestPointerLock());
@@ -102,8 +106,16 @@ export function attachInput(video, fast, reliable) {
     const isDown = e.type === 'keydown';
     if (isDown && e.repeat) { e.preventDefault(); return; } // host OS does its own repeat
     if (isDown) down.add(e.code); else down.delete(e.code);
-    send(reliable, encodeKey(isDown, e.code));
+    const key = encodeKey(isDown, e.code);
     e.preventDefault();
+    if (isDown) hooks.onGesture?.();
+    const paste = isDown && e.code === 'KeyV' && (e.ctrlKey || e.metaKey) && hooks.beforePaste;
+    if (!paste && !gate) { send(reliable, key); return; }
+    const g = (gate || Promise.resolve())
+      .then(() => paste && hooks.beforePaste()).catch(() => {})
+      .then(() => send(reliable, key));
+    gate = g;
+    g.then(() => { if (gate === g) gate = null; });
   };
   const releaseAll = () => { down.clear(); send(reliable, RELEASE_ALL); };
 

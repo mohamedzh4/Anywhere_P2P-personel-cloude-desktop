@@ -3,6 +3,7 @@
 import { connect, describeNetwork } from './connect.js';
 import { attachInput, attachKeyboard, attachTouch, enterPlayMode } from './input.js';
 import { startStats } from './stats.js';
+import { attachShare } from './share.js';
 import { runLoader, startOrbit } from './look.js';
 
 const $ = (id) => document.getElementById(id);
@@ -106,7 +107,7 @@ async function start({ relay = false, harder = false } = {}) {
 $('form').addEventListener('submit', (e) => { e.preventDefault(); start(); });
 
 // ---------- player ----------
-async function play({ pc, fast, reliable, plan }) {
+async function play({ pc, fast, reliable, ctl, plan }) {
   const video = $('video');
   // Take the tracks from the receivers: they exist from the moment the
   // transceivers were added, while `ontrack` already fired during connect()
@@ -150,7 +151,22 @@ async function play({ pc, fast, reliable, plan }) {
   video.muted = false; // the Connect click allows sound
   video.play().catch(() => { video.muted = true; video.play(); });
 
-  const stopInput = attachInput(video, fast, reliable);
+  let tip;
+  const toast = (text) => {
+    $('toast').textContent = text; $('toast').hidden = false;
+    clearTimeout(tip); tip = setTimeout(() => { $('toast').hidden = true; }, 4000);
+  };
+  const share = attachShare(ctl, video, {
+    root: $('player'), drop: $('drop'), toast, filesButton: $('send-files'), fileInput: $('file-input'),
+  });
+  const stopInput = attachInput(video, fast, reliable, share);
+  $('sound').onclick = () => {
+    video.muted = !video.muted;
+    if (!video.muted) video.play().catch(() => {});
+    $('sound').textContent = video.muted ? 'Sound off' : 'Sound on';
+  };
+  $('sound').textContent = video.muted ? 'Sound off' : 'Sound on';
+  video.addEventListener('volumechange', () => { $('sound').textContent = video.muted ? 'Sound off' : 'Sound on'; });
   const touch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
   $('player').classList.toggle('touch', touch);
   const stopTouch = attachTouch(video, reliable);
@@ -199,7 +215,7 @@ async function play({ pc, fast, reliable, plan }) {
   };
   $('toggle-stats').onclick = () => { $('stats').hidden = !$('stats').hidden; };
   const end = (msg) => {
-    stopInput(); stopStats(); stopTouch(); kbd.close();
+    stopInput(); stopStats(); stopTouch(); kbd.close(); share.stop();
     try { pc.close(); } catch (_) {}
     video.srcObject = null;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});

@@ -30,6 +30,7 @@ mod signaling;
 mod source;
 mod stamp;
 mod status;
+mod transfer;
 mod ui;
 mod turn;
 mod update;
@@ -156,6 +157,7 @@ fn run() -> Result<(), String> {
     } else {
         say!("  Sharing is off until you click Start sharing in the window");
     }
+    transfer::set_allowed(c.allow_clipboard, c.allow_files);
     let stun = c.stun_servers.clone();
     let cfg = Arc::new(Mutex::new(c));
     let state = Arc::new(Mutex::new(signaling::HostState {

@@ -113,8 +113,42 @@ pub fn run(server: Server, cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>
                     "config_path": config::path().display().to_string(),
                     "relay": relay_status(&c, &s.relay_note),
                     "update": s.update,
+                    "share": {
+                        "clipboard": c.allow_clipboard,
+                        "files": c.allow_files,
+                        "folder": crate::transfer::folder().display().to_string(),
+                    },
                 });
                 reply(req, 200, "application/json", body.to_string());
+            }
+            (Method::Post, "/api/share") if marked => {
+                // Clipboard and files can change at any time, even mid-session:
+                // switching one off stops it at once.
+                let Some(body) = json_body(&mut req) else {
+                    reply(req, 400, "text/plain", "bad body\n".into());
+                    continue;
+                };
+                let mut c = cfg.lock().expect("config");
+                if let Some(b) = body["clipboard"].as_bool() {
+                    c.allow_clipboard = b;
+                }
+                if let Some(b) = body["files"].as_bool() {
+                    c.allow_files = b;
+                }
+                crate::transfer::set_allowed(c.allow_clipboard, c.allow_files);
+                let saved = config::save(&c);
+                let (clip, files) = (c.allow_clipboard, c.allow_files);
+                drop(c);
+                let mut s = state.lock().expect("state");
+                s.log(&format!("clipboard {}, files {}", if clip { "on" } else { "off" }, if files { "on" } else { "off" }));
+                if let Err(e) = saved {
+                    s.log(&format!("could not save the setting: {e}"));
+                }
+                reply(req, 200, "application/json", "{}".into());
+            }
+            (Method::Post, "/api/open-folder") if marked => {
+                crate::transfer::open_folder();
+                reply(req, 200, "application/json", "{}".into());
             }
             (Method::Post, "/api/disconnect") if marked => {
                 let mut s = state.lock().expect("state");

@@ -109,12 +109,17 @@
   <video id="video" autoplay playsinline></video>
   <div id="bar">
     <div class="info"><span><i class="sq pc"></i> <span id="path">…</span></span><span id="ping"></span></div>
+    <button id="sound" title="Your PC's sound in this browser">Sound on</button>
+    <button id="send-files" title="Send files to your PC (or drag them onto the picture)" hidden>Send files</button>
     <button id="keyboard" class="touch-only" title="Your phone's keyboard">Keyboard</button>
     <button id="fullscreen" title="Full screen, and keys like Esc and Alt+Tab go to your PC">Full screen</button>
     <button id="toggle-stats">Stats</button>
     <button id="disconnect" class="end">Disconnect</button>
   </div>
   <div id="stats" hidden></div>
+  <input type="file" id="file-input" multiple hidden>
+  <div id="drop" hidden><p class="yes">Drop to send to your PC<br><small>Saved in Downloads/Anywhere there</small></p><p class="no">Files are switched off on your PC.<br><small>Allow them in the Anywhere window there.</small></p></div>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
   <div id="hint">Click the picture to control your PC</div>
   <button id="menu" class="touch-only" aria-label="Show the menu"><i></i><i></i><i></i></button>
   <textarea id="kbd" aria-label="Type on your PC" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" rows="1"></textarea>

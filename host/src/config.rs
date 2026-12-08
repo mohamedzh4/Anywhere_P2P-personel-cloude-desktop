@@ -43,6 +43,13 @@ pub struct Config {
     /// Your own Cloudflare TURN key (dashboard: Realtime > TURN), for "own".
     pub cf_turn_key_id: String,
     pub cf_turn_api_token: String,
+    /// While someone is connected: share the clipboard text both ways.
+    /// Off until the owner switches it on in the window.
+    pub allow_clipboard: bool,
+    /// While someone is connected: files from the browser are saved in
+    /// Downloads/Anywhere, and files put in its "Send to browser" folder go
+    /// to the browser. Off until the owner switches it on.
+    pub allow_files: bool,
 }
 
 impl Default for Config {
@@ -65,6 +72,8 @@ impl Default for Config {
             relay_id: hex::encode(random_bytes::<16>()),
             cf_turn_key_id: String::new(),
             cf_turn_api_token: String::new(),
+            allow_clipboard: false,
+            allow_files: false,
         }
     }
 }

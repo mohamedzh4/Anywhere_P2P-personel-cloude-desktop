@@ -38,6 +38,8 @@ md-5 = "0.11"
 # Finding a browser on this network by its hidden ".local" name (mDNS).
 socket2 = { version = "0.6", features = ["all"] }
 audiopus = { version = "0.3.0-rc.0", optional = true }
+# Clipboard text shared with the browser (when the owner allows it).
+arboard = { version = "3", default-features = false }
 
 # WebRTC. Crypto backend per OS: Windows uses the system's CNG (no C
 # toolchain needed to build); elsewhere the RustCrypto backend.

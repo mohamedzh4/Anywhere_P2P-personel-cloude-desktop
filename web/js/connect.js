@@ -51,7 +51,9 @@ async function makePeer(iceServers, gatherMs) {
   }
   const fast = pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 });
   const reliable = pc.createDataChannel('reliable');
-  fast.binaryType = reliable.binaryType = 'arraybuffer';
+  // Clipboard and files (only what the PC allows; see share.js).
+  const ctl = pc.createDataChannel('ctl');
+  fast.binaryType = reliable.binaryType = ctl.binaryType = 'arraybuffer';
   await pc.setLocalDescription(await pc.createOffer());
   await new Promise((res) => {
     if (pc.iceGatheringState === 'complete') return res();
@@ -60,7 +62,7 @@ async function makePeer(iceServers, gatherMs) {
       if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); }
     });
   });
-  return { pc, fast, reliable };
+  return { pc, fast, reliable, ctl };
 }
 
 export class ConnectError extends Error {

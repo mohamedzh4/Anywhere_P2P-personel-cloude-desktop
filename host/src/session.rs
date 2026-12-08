@@ -769,6 +769,9 @@ fn rtc_loop(
     let mut pace = PaceStats::default();
     let mut injector = Injector::new();
     let mut input_channels: Vec<ChannelId> = Vec::new();
+    // Clipboard and files (when the owner allows them), on the "ctl" channel.
+    let mut ctl: Option<ChannelId> = None;
+    let mut transfer = crate::transfer::Transfer::new();
     let mut path_known = false;
     let deadline_connect = Instant::now() + Duration::from_secs(30);
 
@@ -848,6 +851,8 @@ fn rtc_loop(
                     Event::ChannelOpen(id, label) => {
                         if label == "fast" || label == "reliable" {
                             input_channels.push(id);
+                        } else if label == "ctl" {
+                            ctl = Some(id);
                         }
                     }
                     Event::ChannelData(d) => {
@@ -855,6 +860,8 @@ fn rtc_loop(
                             if let Some(ev) = input::decode(&d.data) {
                                 injector.handle(ev);
                             }
+                        } else if ctl == Some(d.id) {
+                            transfer.on_message(d.binary, &d.data);
                         }
                     }
                     Event::KeyframeRequest(_) => shared.want_keyframe.store(true, Ordering::Relaxed),
@@ -872,7 +879,14 @@ fn rtc_loop(
             return Err("no connection within 30 s (no working path between the two networks)".into());
         }
 
-        let wait = timeout.saturating_duration_since(Instant::now());
+        let mut wait = timeout.saturating_duration_since(Instant::now());
+        if let Some(mut ch) = ctl.and_then(|id| rtc.channel(id)) {
+            let queued = ch.buffered_amount();
+            // write() is Ok(false) when the buffer is full: kept and sent later.
+            transfer.pump(queued, |binary, data| matches!(ch.write(binary, data), Ok(true)));
+            // Come back soon: the clipboard is watched and files keep flowing.
+            wait = wait.min(Duration::from_millis(20));
+        }
         let msg = match rx.recv_timeout(wait) {
             Ok(m) => m,
             Err(RecvTimeoutError::Timeout) => {

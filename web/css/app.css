@@ -309,3 +309,15 @@ button { font: inherit; cursor: pointer; }
 .check input:focus-visible, .notes a:focus-visible, .fixlink:focus-visible, dialog a:focus-visible, dialog summary:focus-visible {
   outline: 2px solid var(--ink); outline-offset: 2px;
 }
+
+/* files dropped on the picture, and short notes (clipboard, files) */
+#drop { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(10, 20, 40, .55);
+  border: 3px dashed rgba(255, 255, 255, .7); border-radius: 12px; color: #fff; font-size: 22px; text-align: center;
+  pointer-events: none; z-index: 5; }
+#drop small { font-size: 14px; opacity: .85; }
+#drop .no, #drop[data-off="1"] .yes { display: none; }
+#drop[data-off="1"] .no { display: block; }
+#drop[hidden], #toast[hidden] { display: none; }
+#toast { position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); max-width: min(90vw, 520px);
+  background: rgba(20, 20, 24, .88); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px;
+  z-index: 6; pointer-events: none; text-align: center; }
