@@ -153,12 +153,14 @@ export async function connect(pcCode, password, onStep, { wantRelay = false, har
     let reply = await offer(wantRelay ? { want_relay: true } : harder ? { harder: true } : {});
     let relayed = false;
     if (reply.t === 'relay') {
-      // Both networks are strict: make the connection again, through the relay.
+      // The PC has a relay and a plain direct path is not certain: make the
+      // offer again with the relay added. Direct candidates stay in it, so ICE
+      // keeps a direct path when one works.
       const ice = await pake.open(keys.kH2b, pake.aad('h2b-ice', sid), b64.dec(reply.ice));
       let servers = null;
       try { servers = ice && checkIce(JSON.parse(dec.decode(ice))); } catch (_) {}
       if (!servers) throw new ConnectError('tamper', 'The relay details were damaged on the way. Try again.');
-      onStep('Both networks are strict: connecting through the relay…');
+      onStep('Trying direct and the relay together…');
       try { peer.pc.close(); } catch (_) {}
       peer = await makePeer([...STUN, ...servers], 5000);
       relayed = true;

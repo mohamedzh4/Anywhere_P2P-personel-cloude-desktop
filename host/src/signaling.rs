@@ -11,9 +11,12 @@
 //!                                                       spray | birthday | harder | relay | strict
 //!                                                       (strict: only a relay would work, none
 //!                                                       ready, `why`); relay_ok: one is ready
-//!   H→B relay  {v:1, t:"relay",  sid, ice}              both networks strict: ice (iceServers
-//!                                                       JSON, sealed with k_h2b, aad "h2b-ice");
-//!                                                       the browser sends a new offer through it
+//!   H→B relay  {v:1, t:"relay",  sid, ice}              a relay is ready and a plain direct path is
+//!                                                       not certain: ice (iceServers JSON, sealed
+//!                                                       with k_h2b, aad "h2b-ice"); the browser
+//!                                                       makes a new offer with the relay added, and
+//!                                                       this PC opens its own relay address too
+//!                                                       (TLS 443): direct and relay race at once
 //!   B→H offer  {…, relay:true}                          that second offer (same sid and tag)
 //!   B→H offer  {…, want_relay:true}                     "try through the relay" after a failure
 //!   B→H offer  {…, harder:true}                         second direct round after a failure:
@@ -159,6 +162,8 @@ struct Pending {
     created: Instant,
     /// Relay logins were sent: the next offer comes through the relay.
     relayed: bool,
+    /// Those logins: this PC uses them for its own relay address too.
+    ice: Option<Value>,
 }
 
 fn b64(v: &Value, k: &str) -> Option<Vec<u8>> {
@@ -233,7 +238,7 @@ pub fn run(cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>, opts: session:
                 };
                 let Some((yb, k)) = pake::respond(&code, &password, &sid, &ya, &pake::random_bytes()) else { continue };
                 send(&ev.pubkey, json!({"v":1,"t":"ack","sid":sid_b64,"yb":B64.encode(yb),"tag":B64.encode(k.tag_h)}));
-                pending.insert(sid, Pending { browser: ev.pubkey.clone(), keys: k, created: Instant::now(), relayed: false });
+                pending.insert(sid, Pending { browser: ev.pubkey.clone(), keys: k, created: Instant::now(), relayed: false, ice: None });
             }
             Some("offer") => {
                 if state.lock().map(|s| s.paused).unwrap_or(true) {
@@ -273,7 +278,7 @@ pub fn run(cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>, opts: session:
                 let relay_ready = crate::relay::ready(&c);
                 let o = opts.clone();
                 let mode = if relay_round {
-                    session::Mode::Relayed
+                    session::Mode::Relayed { ice: p.ice.clone().unwrap_or(Value::Null) }
                 } else {
                     session::Mode::Auto {
                         relay_ready: relay_ready.is_ok(),
@@ -301,7 +306,7 @@ pub fn run(cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>, opts: session:
                                 json!({"v":1,"t":"relay","sid":sid_b64,"ice":B64.encode(sealed)}),
                             );
                             if let Ok(mut s) = state.lock() {
-                                s.log(format!("both networks are strict: the browser goes through the relay ({})", r.note));
+                                s.log(format!("trying direct and the relay together ({})", r.note));
                                 s.relay_note = r.note;
                             }
                             pending.insert(
@@ -309,6 +314,7 @@ pub fn run(cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>, opts: session:
                                 Pending {
                                     relayed: true,
                                     created: Instant::now(),
+                                    ice: Some(r.ice),
                                     ..p
                                 },
                             );

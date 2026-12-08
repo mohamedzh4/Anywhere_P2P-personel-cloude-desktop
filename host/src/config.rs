@@ -32,9 +32,9 @@ pub struct Config {
     pub source: String,
     /// The web client people open on the laptop (GitHub Pages of the repo).
     pub web_url: String,
-    /// When no direct path works, a relay can carry the stream: "off" (direct
-    /// only, the default and the state at every start), "own" (your
-    /// Cloudflare key) or "shared" (Anywhere's, with limits).
+    /// When no direct path is certain, a relay can carry the stream too: "off"
+    /// (direct only, the default), "own" (your Cloudflare key) or "shared"
+    /// (Anywhere's, with limits). Kept across restarts.
     pub relay: String,
     /// The shared relay's address; empty: the one built in (relay::SHARED_RELAY_URL).
     pub relay_url: String,

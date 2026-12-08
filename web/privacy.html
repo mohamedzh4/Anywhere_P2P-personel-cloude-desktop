@@ -16,7 +16,7 @@
 </div>
 
 <h1>Privacy</h1>
-<p class="date">Last updated: 29 November 2026</p>
+<p class="date">Last updated: 8 December 2026</p>
 
 <p>Anywhere lets you use your own computer from a browser. It has no accounts, no ads, no analytics and
 no tracking. It does not sell or share data. This page lists every place data goes, in plain words.</p>
@@ -77,8 +77,9 @@ save one) and an activity log. They are in a folder only your user account can r
 needed to connect.</p>
 
 <h2>The relay (only if you choose it)</h2>
-<p>When two networks cannot connect directly and a relay is chosen in the Anywhere window, the encrypted stream passes through
-a Cloudflare relay server. The relay passes the stream on but cannot read it.</p>
+<p>When two networks may not connect directly and a relay is chosen in the Anywhere window, the encrypted stream can pass through
+Cloudflare relay servers: both your browser and your PC connect to them (the PC over the secure web port, 443), so Cloudflare sees
+both IP addresses. The relay passes the stream on but cannot read it.</p>
 <ul>
   <li><b>My Cloudflare</b>: your PC uses your own Cloudflare account and key. The maintainer is not involved.</li>
   <li><b>Shared</b>: your PC asks the maintainer's small service on Cloudflare for a relay login. It sends a <b>random id</b>

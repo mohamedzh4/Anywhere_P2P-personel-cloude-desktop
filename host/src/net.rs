@@ -240,8 +240,9 @@ impl Plan {
 pub fn plan(host: Nat, browser: Nat, same_public_ip: bool, both_ipv6: bool) -> Plan {
     let p = match (host, browser) {
         _ if same_public_ip => Plan::Direct,
-        // No STUN answer here: UDP is blocked, a relay would not help either.
-        (Nat::Unknown, _) => Plan::Direct,
+        // No STUN answer here: UDP is blocked or filtered. Only this PC's own
+        // relay (over TLS 443) can work; without one, still try.
+        (Nat::Unknown, _) => Plan::Relay,
         (_, Nat::Unknown) => Plan::Relay,
         (h, b) if h.strict() && b.strict() => Plan::Relay,
         (h, _) if h.strict() => Plan::Birthday,
@@ -258,6 +259,17 @@ pub fn plan(host: Nat, browser: Nat, same_public_ip: bool, both_ipv6: bool) -> P
 /// Whether the browser offered a global IPv6 address.
 pub fn offer_has_ipv6(sdp: &str) -> bool {
     candidates(sdp).any(|(ip, _, _)| matches!(ip, IpAddr::V6(v6) if is_global_v6(&v6)))
+}
+
+/// Every IPv4 address in the browser's offer (the relay must let them send).
+pub fn offer_ips(sdp: &str) -> Vec<IpAddr> {
+    let mut out: Vec<IpAddr> = Vec::new();
+    for (ip, _, _) in candidates(sdp) {
+        if ip.is_ipv4() && !out.contains(&ip) {
+            out.push(ip);
+        }
+    }
+    out
 }
 
 /// The relay addresses (TURN) in the browser's offer.
@@ -678,7 +690,8 @@ a=candidate:5 1 udp 1686052607 2001:db8::5 40003 typ srflx raddr :: rport 0\r\n"
             Plan::Direct,
             "same network"
         );
-        assert_eq!(plan(Unknown, Random, false, false), Plan::Direct);
+        assert_eq!(plan(Unknown, Random, false, false), Plan::Relay, "UDP blocked here: only this PC's relay (TLS) works");
+        assert_eq!(plan(Unknown, Easy, false, false), Plan::Relay);
         assert_eq!(Nat::from_ports(&[]), Unknown);
         assert_eq!(Nat::from_ports(&[4000]), Easy);
         assert_eq!(Nat::from_ports(&[4000, 52000]), Random);

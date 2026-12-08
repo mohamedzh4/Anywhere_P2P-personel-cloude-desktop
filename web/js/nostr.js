@@ -17,6 +17,10 @@ const enc = new TextEncoder();
 const toHex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 const fromHex = (s) => Uint8Array.from(s.match(/../g) || [], (h) => parseInt(h, 16));
 
+// The two clocks (this device's and the PC's) may differ by a few minutes;
+// messages are matched by session id, so accepting older ones is safe.
+const CLOCK_SLACK = 600;
+
 // "everywhere/v1/": the app's first name, kept on the wire so older PCs can
 // still be reached (see host/src/nostr.rs).
 export function topicFor(pcCode) {
@@ -70,7 +74,8 @@ export class RelayPool {
     this.sockets.set(url, ws);
     ws.onopen = () => {
       ws.send(JSON.stringify(['REQ', 'everywhere',
-        { kinds: [KIND], '#t': [this.topic], since: Math.floor(Date.now() / 1000) - 10 }]));
+        // 10 minutes back: the PC's clock may be behind this device's.
+        { kinds: [KIND], '#t': [this.topic], since: Math.floor(Date.now() / 1000) - CLOCK_SLACK }]));
       for (const m of this.pending) ws.send(m);
     };
     ws.onmessage = (m) => {
@@ -80,7 +85,7 @@ export class RelayPool {
       const ev = msg[2];
       if (this.seen.has(ev.id)) return;
       if (ev.kind !== KIND || !ev.tags?.some((t) => t[0] === 't' && t[1] === this.topic)) return;
-      if (ev.created_at + 120 < Date.now() / 1000 || !verifyEvent(ev)) return;
+      if (ev.created_at + CLOCK_SLACK < Date.now() / 1000 || !verifyEvent(ev)) return;
       this.seen.add(ev.id);
       this.onEvent(ev);
     };

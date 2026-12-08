@@ -56,6 +56,9 @@ fn event_id(pubkey: &str, created_at: u64, kind: u32, tags: &[Vec<String>], cont
     Sha256::digest(ser.as_bytes()).into()
 }
 
+/// How far the browser's clock may be from this PC's (seconds).
+const CLOCK_SLACK: u64 = 600;
+
 pub fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
 }
@@ -183,13 +186,19 @@ fn relay_thread(
             }
         };
         set_timeout(&mut ws, Duration::from_millis(100));
-        let sub = json!(["REQ", "everywhere", {"kinds": [KIND], "#t": [topic], "since": now_secs().saturating_sub(10)}]);
+        // 10 minutes back, for a browser whose clock is behind this PC's;
+        // what the relay had stored before is skipped (see `live` below).
+        let sub = json!(["REQ", "everywhere", {"kinds": [KIND], "#t": [topic], "since": now_secs().saturating_sub(CLOCK_SLACK)}]);
         if ws.send(Message::text(sub.to_string())).is_err() {
             continue;
         }
         set_up(true);
         backoff = Duration::from_secs(1);
         let mut last_ping = Instant::now();
+        // Events the relay had stored come first, then "EOSE", then new ones.
+        // Only new ones count: an old hello must not be answered again.
+        let mut live = false;
+        let subscribed = Instant::now();
         loop {
             if stop.load(Ordering::Relaxed) {
                 let _ = ws.close(None);
@@ -205,6 +214,13 @@ fn relay_thread(
             }
             match ws.read() {
                 Ok(Message::Text(t)) => {
+                    if !live {
+                        // (A relay that never says EOSE counts as live after 3 s.)
+                        live = t.as_str().starts_with("[\"EOSE\"") || subscribed.elapsed() > Duration::from_secs(3);
+                        if !live {
+                            continue;
+                        }
+                    }
                     if let Some(ev) = parse_event(t.as_str(), &topic) {
                         let fresh = seen.lock().map(|mut s| s.insert(ev.id.clone())).unwrap_or(false);
                         if fresh && inbox.send(ev).is_err() {
@@ -231,7 +247,7 @@ fn parse_event(text: &str, topic: &str) -> Option<Event> {
     }
     let ev: Event = serde_json::from_value(arr.get(2)?.clone()).ok()?;
     let has_topic = ev.tags.iter().any(|t| t.len() >= 2 && t[0] == "t" && t[1] == topic);
-    let fresh = ev.created_at + 120 >= now_secs();
+    let fresh = ev.created_at + CLOCK_SLACK >= now_secs();
     (ev.kind == KIND && has_topic && fresh && verify(&ev)).then_some(ev)
 }
 

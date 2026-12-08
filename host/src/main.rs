@@ -31,6 +31,7 @@ mod source;
 mod stamp;
 mod status;
 mod ui;
+mod turn;
 mod update;
 
 use std::io::Read;
@@ -137,11 +138,12 @@ fn run() -> Result<(), String> {
     println!("  Password            {}", c.password);
     say!("  Window / status page: http://127.0.0.1:{status_port}");
     // Every start is the safe state: nobody can connect until the owner
-    // clicks Start sharing, and only direct connections (the Cloudflare key
-    // stays saved for when they choose a relay again). Right after an update
-    // it carries on as before, so an update can be done from far away.
+    // clicks Start sharing. The connection choice (Direct / My Cloudflare /
+    // Shared) is kept from last time, so a chosen relay is not lost on
+    // restart. Right after an update sharing carries on as before, so an
+    // update can be done from far away.
     let resume = update::take_resume();
-    let relay = resume.as_ref().map_or("off".to_string(), |r| r.relay.clone());
+    let relay = resume.as_ref().map_or_else(|| c.relay.clone(), |r| r.relay.clone());
     let paused = !resume.as_ref().is_some_and(|r| r.sharing);
     if c.relay != relay {
         c.relay = relay;

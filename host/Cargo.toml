@@ -32,6 +32,9 @@ tungstenite = { version = "0.30", features = ["native-tls"] }
 native-tls = "0.2"
 # Router port mapping (UPnP IGD).
 igd-next = "0.18"
+# The PC's own relay login (TURN): HMAC-SHA1 and MD5, as the TURN standard asks.
+sha1 = "0.11"
+md-5 = "0.11"
 # Finding a browser on this network by its hidden ".local" name (mDNS).
 socket2 = { version = "0.6", features = ["all"] }
 audiopus = { version = "0.3.0-rc.0", optional = true }

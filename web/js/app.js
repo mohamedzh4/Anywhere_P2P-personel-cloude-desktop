@@ -79,15 +79,16 @@ async function start({ relay = false, harder = false } = {}) {
     $('password').value = ''; // kept until now, for "Try through the relay"
     failed = null;
   } catch (err) {
+    // No path on the first try. With a relay on the PC: direct and the relay
+    // together at once (the PC's relay works even where UDP is blocked).
+    // Without one: one more direct try, guessing ports harder.
     if (err.kind === 'nopath' && !relay && !harder) {
+      if (session?.relayOk) {
+        step('No direct path yet; trying direct and the relay together…');
+        return await start({ relay: true });
+      }
       step('No direct path yet; trying harder…');
       return await start({ harder: true });
-    }
-    // Still no path, but the PC has a relay: use it at once, as the owner
-    // would by clicking "Try through the relay".
-    if (err.kind === 'nopath' && harder && session?.relayOk) {
-      step('No direct path; trying through the relay…');
-      return await start({ relay: true });
     }
     step(err.message || String(err), true);
     orbit.set('idle');
@@ -128,7 +129,8 @@ async function play({ pc, fast, reliable, plan }) {
         e.network = network;
         return e;
       };
-      const t = setTimeout(() => reject(fail()), 25000);
+      // Direct tries give up sooner; the relay gets longer (TLS and two relays).
+      const t = setTimeout(() => reject(fail()), plan === 'relay' ? 25000 : 18000);
       pc.addEventListener('connectionstatechange', () => {
         if (pc.connectionState === 'connected') { clearTimeout(t); resolve(); }
         if (pc.connectionState === 'failed') { clearTimeout(t); reject(fail()); }

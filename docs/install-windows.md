@@ -29,27 +29,28 @@ The same page opens at `http://127.0.0.1:47800` on this PC only.
 
 ## If both networks are strict
 
-Most connections go direct. When the PC's network and the browser's are both
-"strict" (a new public port for every destination: phone hotspots, many 4G/5G
-networks, some home boxes), no direct path exists. Anywhere tries in order:
+Most connections go direct. Some networks make that hard or impossible:
+"strict" ones (a new public port for every destination: phone hotspots, a
+laptop sharing its connection, many 4G/5G networks) and networks that block
+UDP (often school and office lines). Anywhere tries in order:
 
-1. **Direct** (and, when only one side is strict, extra port guessing, which
-   often gets through).
-2. **Harder**, if that fails: port guessing on both sides at once (256 ports
-   opened on the PC, 200 guesses for the browser, the browser's nearby ports
-   tried).
-3. **A relay**, when still no direct path works and you chose one. At the top of
-   the Anywhere window, under **Connection**, choose:
-   - **Direct** (the choice at every start): no relay.
+1. **Direct** (and, when only one side is strict, a little port guessing).
+2. If a relay is chosen and a plain direct path is not certain (or the first
+   try failed): **direct and the relay together**, in one try. The connection
+   stays direct when it can. Both the browser and the PC reach Cloudflare's
+   relay over the secure web port (TLS 443), so this works even where UDP is
+   blocked. Choose the relay at the top of the Anywhere window, under
+   **Connection**:
+   - **Direct**: no relay.
    - **My Cloudflare**: your own free Cloudflare key. The
      **Set up my Cloudflare** button shows the steps; the choice switches only
-     once a key is saved.
+     once Cloudflare accepts the key.
    - **Shared**: free, with a monthly limit per PC.
 
-   To change it, click **Stop sharing** first; then choose and start sharing
-   again.
-
-   The stream stays encrypted end to end; the relay cannot see it.
+   The choice is kept when Anywhere restarts. To change it, click
+   **Stop sharing** first; then choose and start sharing again. The stream
+   stays encrypted end to end; the relay cannot see it.
+3. Without a relay, one more direct try with more port guessing.
 4. Or remove the cause: turn on **IPv6** in the home router (the **Router tips**
    button shows how). IPv6 connects directly even between strict networks.
 

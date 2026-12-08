@@ -67,7 +67,9 @@ pub enum Mode {
     /// `harder`: the second round after a direct try failed (birthday ports
     /// and spraying together, never the relay).
     Auto { relay_ready: bool, harder: bool },
-    Relayed,
+    /// The browser's offer with the relay added; `ice` is the relay login,
+    /// which this PC uses for its own relay address too.
+    Relayed { ice: serde_json::Value },
 }
 
 pub enum Started {
@@ -209,7 +211,7 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
     let relay_ips = net::relay_ips(offer_sdp);
     let plan = match mode {
         _ if opts.bind.is_some() => net::Plan::Direct,
-        Mode::Relayed => net::Plan::Relay,
+        Mode::Relayed { .. } => net::Plan::Relay,
         Mode::Auto { harder: true, .. } => net::Plan::Harder,
         Mode::Auto { .. } => {
             let same_ip = mapped.is_some_and(|m| browser.iter().any(|(ip, _)| *ip == m.ip()));
@@ -220,13 +222,43 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
     if opts.bind.is_none() {
         crate::say!("  this PC offers: {}", offered.join(", "));
     }
-    if let (net::Plan::Relay, Mode::Auto { relay_ready: true, .. }) = (plan, &mode) {
-        crate::say!(
-            "  both networks are strict (this PC: {}, browser: {}): using the relay",
-            host_nat.describe(),
-            browser_nat.describe()
-        );
-        return Ok(Started::NeedRelay);
+    // A relay is ready and a plain direct path is not certain: offer both at
+    // once (the browser adds the relay to its offer; ICE keeps the direct
+    // path when it works). Never only the relay: direct is always tried too.
+    if let Mode::Auto { relay_ready: true, harder: false } = mode {
+        if plan != net::Plan::Direct {
+            crate::say!(
+                "  direct path not certain (this PC: {}, browser: {}): trying direct and the relay together",
+                host_nat.describe(),
+                browser_nat.describe()
+            );
+            return Ok(Started::NeedRelay);
+        }
+    }
+
+    let (tx, rx) = mpsc::channel::<Msg>();
+    // This PC's own relay address, reached over TLS 443: works even when
+    // this network blocks UDP.
+    let mut turn: Option<crate::turn::Turn> = None;
+    if let Mode::Relayed { ice } = &mode {
+        let tx = tx.clone();
+        let relay_slot: Arc<Mutex<Option<SocketAddr>>> = Arc::default();
+        let slot = relay_slot.clone();
+        let deliver = move |data: Vec<u8>, from: SocketAddr| {
+            let Some(to) = *slot.lock().expect("relay slot") else { return true };
+            tx.send(Msg::Net { data, source: from, destination: to }).is_ok()
+        };
+        match crate::turn::allocate(ice, &net::offer_ips(offer_sdp), deliver) {
+            Ok(t) => {
+                *relay_slot.lock().expect("relay slot") = Some(t.relay);
+                if let Ok(c) = Candidate::relayed(t.relay, l4, "udp") {
+                    rtc.add_local_candidate(c);
+                }
+                crate::say!("  this PC's relay: {} (Cloudflare, over {})", t.relay, t.via);
+                turn = Some(t);
+            }
+            Err(e) => crate::say!("  this PC's relay: not available ({e}); the browser's relay only"),
+        }
     }
 
     let answer = rtc.sdp_api().accept_offer(offer).map_err(|e| format!("accept offer: {e}"))?;
@@ -257,14 +289,23 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
         match plan {
             net::Plan::Direct => {}
             net::Plan::Spray => crate::say!("  plan: this PC also opens its side to the browser's nearby ports"),
+            // The harder round guesses only on a side that is really strict:
+            // guessing for an easy network adds nothing but noise.
+            net::Plan::Harder if !host_nat.strict() && !browser_nat.strict() => {
+                crate::say!("  plan: trying again (both networks look easy: no port guessing)")
+            }
+            net::Plan::Harder if !host_nat.strict() => {
+                crate::say!("  plan: trying harder: the browser's nearby ports are opened from here")
+            }
             net::Plan::Birthday | net::Plan::Harder => {
                 if let (Some(m), Some((bip, bports))) = (mapped, browser.first()) {
                     birthday = open_birthday_ports(v4, *bip, bports);
                     answer = net::add_guesses(&answer, m.ip(), &net::random_ports(BIRTHDAY_GUESSES));
                     if plan == net::Plan::Harder {
                         crate::say!(
-                            "  plan: trying harder: {} ports opened here, {BIRTHDAY_GUESSES} guesses for the browser, and its nearby ports sprayed",
-                            birthday.len()
+                            "  plan: trying harder: {} ports opened here, {BIRTHDAY_GUESSES} guesses for the browser{}",
+                            birthday.len(),
+                            if browser_nat.strict() { ", and its nearby ports opened" } else { "" }
                         );
                     } else {
                         crate::say!(
@@ -276,7 +317,7 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
                     crate::say!("  plan: trying harder (no public address seen on one side: plain retry)");
                 }
             }
-            net::Plan::Relay if matches!(mode, Mode::Relayed) => crate::say!("  plan: through the relay"),
+            net::Plan::Relay if matches!(mode, Mode::Relayed { .. }) => crate::say!("  plan: direct and the relay together"),
             net::Plan::Relay => crate::say!(
                 "  both networks are strict (this PC: {}, browser: {}) and no relay is set up: a direct path is unlikely",
                 host_nat.describe(),
@@ -297,7 +338,6 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
         }),
         started: Instant::now(),
     });
-    let (tx, rx) = mpsc::channel::<Msg>();
 
     for s in &socks {
         let sock = s.socket.try_clone().map_err(|e| e.to_string())?;
@@ -307,7 +347,7 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
             .spawn(move || recv_loop(sock, None, tx, shared))
             .map_err(|e| e.to_string())?;
     }
-    if matches!(plan, net::Plan::Spray | net::Plan::Harder) {
+    if plan == net::Plan::Spray || (plan == net::Plan::Harder && browser_nat.strict()) {
         if let Some((ip, ports)) = browser.first() {
             let (sock, shared, ip, ports) = (
                 socks[0].socket.try_clone().map_err(|e| e.to_string())?,
@@ -339,7 +379,7 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
         .name("rtc".into())
         .spawn(move || {
             let _upnp = upnp; // the router port closes when the session ends
-            if let Err(e) = rtc_loop(rtc, socks, routes, relay_ips, rx, tx, &shared) {
+            if let Err(e) = rtc_loop(rtc, socks, routes, relay_ips, turn, rx, tx, &shared) {
                 crate::say!("session ended: {e}");
             }
             shared.stop.store(true, Ordering::Relaxed);
@@ -358,7 +398,7 @@ const BIRTHDAY_PORTS: usize = 256;
 const BIRTHDAY_GUESSES: usize = 200;
 /// At most this many ports of a strict browser are opened (each one is an
 /// entry in the home router's table, which is not endless).
-const SPRAY_PORTS: usize = 16_000;
+const SPRAY_PORTS: usize = 3_000;
 
 /// Birthday punching, this PC's half: many sockets, each sending to the
 /// browser so this (strict) network opens a new public port for each. The
@@ -446,14 +486,16 @@ fn spray(sock: UdpSocket, ip: IpAddr, seen: &[u16], shared: &Shared) {
     thread::sleep(Duration::from_millis(800));
     let ports = net::spray_ports(seen, SPRAY_PORTS);
     for round in 0..2 {
-        for chunk in ports.chunks(200) {
+        for chunk in ports.chunks(100) {
             if shared.connected.load(Ordering::Relaxed) || shared.stop.load(Ordering::Relaxed) {
                 return;
             }
             for &p in chunk {
                 let _ = sock.send_to(&[0], SocketAddr::new(ip, p));
             }
-            thread::sleep(Duration::from_millis(20)); // about 10,000 a second
+            // About 2,000 a second: enough to open the likely ports, gentle
+            // enough not to fill a hotspot's address table or look like a scan.
+            thread::sleep(Duration::from_millis(50));
         }
         if round == 0 {
             crate::say!("  spray: opened {} ports towards the browser", ports.len());
@@ -715,6 +757,7 @@ fn rtc_loop(
     socks: Vec<Sock>,
     routes: Routes,
     relay_ips: Vec<IpAddr>,
+    turn: Option<crate::turn::Turn>,
     rx: Receiver<Msg>,
     tx: Sender<Msg>,
     shared: &Arc<Shared>,
@@ -736,6 +779,13 @@ fn rtc_loop(
         let timeout = match rtc.poll_output().map_err(|e| e.to_string())? {
             Output::Timeout(t) => t,
             Output::Transmit(t) => {
+                if let Some(r) = turn.as_ref().filter(|r| r.relay == t.source) {
+                    r.send(t.destination, &t.contents);
+                    if let Some((_, pt)) = video {
+                        pace.on_transmit(&t.contents, pt, Instant::now());
+                    }
+                    continue;
+                }
                 let routed = routes
                     .lock()
                     .ok()
@@ -839,7 +889,11 @@ fn rtc_loop(
                     rtc.handle_input(input).map_err(|e| e.to_string())?;
                     if shared.connected.load(Ordering::Relaxed) && !path_known {
                         path_known = true;
-                        let p = describe_path(destination, source, &relay_ips);
+                        let p = if turn.as_ref().is_some_and(|r| r.relay == destination) {
+                            "relay (Cloudflare, through this PC's relay)".to_string()
+                        } else {
+                            describe_path(destination, source, &relay_ips)
+                        };
                         crate::say!("connected: {p}");
                         shared.set(|st| {
                             st.path = p;
