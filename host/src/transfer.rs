@@ -13,6 +13,8 @@
 //!     {t:"saved", id, name}             a file from the browser is saved
 //!     {t:"deny", id, why}               a file from the browser was refused
 //!   browser → PC:
+//!     {t:"received", id}                all announced bytes received
+//!     {t:"cancel", id}                  browser stopped an upload
 //!     {t:"clip", text}                  paste: the browser's clipboard
 //!     {t:"file", id, name, size}, bytes…, {t:"end", id}
 //!
@@ -138,7 +140,8 @@ struct Outgoing {
     sent: u64,
     /// A chunk read but not yet accepted by the channel.
     held: Option<Vec<u8>>,
-    ended: bool,
+    modified: SystemTime,
+    awaiting_ack: Option<Instant>,
 }
 
 pub struct Transfer {
@@ -156,6 +159,7 @@ pub struct Transfer {
     next_scan: Instant,
     seen: HashMap<PathBuf, (u64, SystemTime)>,
     too_big: HashSet<PathBuf>,
+    deferred: HashMap<PathBuf, (u64, SystemTime)>,
     next_id: u64,
     out: Vec<(bool, Vec<u8>)>,
 }
@@ -176,6 +180,7 @@ impl Transfer {
             next_scan: now,
             seen: HashMap::new(),
             too_big: HashSet::new(),
+            deferred: HashMap::new(),
             next_id: 1,
             out: Vec::new(),
         }
@@ -206,6 +211,34 @@ impl Transfer {
         let Ok(v) = serde_json::from_slice::<Value>(data) else { return };
         let id = v["id"].as_u64().unwrap_or(0);
         match v["t"].as_str().unwrap_or("") {
+            "cancel" => {
+                if self.incoming.as_ref().is_some_and(|f| f.id == id) {
+                    self.drop_incoming();
+                }
+            }
+            "received" => {
+                if self.outgoing.as_ref().is_some_and(|o| o.id == id && o.awaiting_ack.is_some()) {
+                    let o = self.outgoing.take().expect("acknowledged");
+                    let name = o.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                    let mark = (o.size, o.modified);
+                    drop(o.file);
+                    let sent = o.path.with_file_name("Sent");
+                    let result = fs::metadata(&o.path).and_then(|meta| {
+                        if (meta.len(), meta.modified()?) != mark {
+                            return Err(std::io::Error::other("file changed during transfer"));
+                        }
+                        fs::create_dir_all(&sent)?;
+                        fs::rename(&o.path, unique(&sent, &name))
+                    });
+                    match result {
+                        Ok(()) => crate::say!("browser received {name} ({} KB)", o.size / 1024),
+                        Err(e) => {
+                            self.deferred.insert(o.path, mark);
+                            crate::say!("browser received {name}, could not archive: {e}");
+                        }
+                    }
+                }
+            }
             "clip" => {
                 let Some(text) = v["text"].as_str() else { return };
                 if !allowed().0 || text.len() > MAX_CLIP {
@@ -250,7 +283,7 @@ impl Transfer {
                 }
                 let Some(mut inc) = self.incoming.take() else { return };
                 let file = inc.file.take();
-                let ok = inc.id == id && inc.got == inc.size && file.is_some_and(|mut f| f.flush().is_ok());
+                let ok = allowed().1 && inc.id == id && inc.got == inc.size && file.is_some_and(|mut f| f.flush().is_ok());
                 if !ok {
                     let _ = fs::remove_file(&inc.part);
                     return self.text(json!({"t": "deny", "id": inc.id, "why": "The file arrived incomplete."}));
@@ -309,6 +342,14 @@ impl Transfer {
         let now = Instant::now();
         let (clip_ok, files_ok) = allowed();
         if self.sent_perm != Some((clip_ok, files_ok)) {
+            if !clip_ok {
+                self.out.retain(|(_, data)| !serde_json::from_slice::<Value>(data).is_ok_and(|v| v["t"] == "clip"));
+                self.primed = false;
+                self.last_clip = None;
+            }
+            if !files_ok {
+                self.drop_incoming();
+            }
             self.sent_perm = Some((clip_ok, files_ok));
             self.text(json!({"t": "perm", "clip": clip_ok, "files": files_ok}));
         }
@@ -354,18 +395,29 @@ impl Transfer {
             budget = budget.saturating_sub(m.len());
             self.out.remove(0);
         }
-        let mut done = false;
+        self.send_file(budget, send);
+    }
+
+    fn send_file(&mut self, mut budget: usize, mut send: impl FnMut(bool, &[u8]) -> bool) {
+        let now = Instant::now();
+        if self.outgoing.as_ref().and_then(|o| o.awaiting_ack).is_some_and(|t| t.elapsed() >= Duration::from_secs(60)) {
+            let o = self.outgoing.take().expect("waiting for receipt");
+            self.deferred.insert(o.path, (o.size, o.modified));
+            crate::say!("no browser receipt after 60 seconds, file kept for the next session");
+        }
         if let Some(o) = self.outgoing.as_mut() {
             while budget >= CHUNK && (o.held.is_some() || o.sent < o.size) {
                 let chunk = match o.held.take() {
                     Some(c) => c,
                     None => {
-                        let mut buf = vec![0u8; CHUNK];
+                        let mut buf = vec![0u8; (o.size - o.sent).min(CHUNK as u64) as usize];
                         match o.file.read(&mut buf) {
                             Ok(0) | Err(_) => {
-                                // Shorter than announced (changed while sending): stop here.
-                                o.size = o.sent;
-                                break;
+                                let failed = self.outgoing.take().expect("reading file");
+                                self.deferred.insert(failed.path, (failed.size, failed.modified));
+                                self.text(json!({"t":"abort", "id":failed.id, "why":"File could not be read completely"}));
+                                crate::say!("file read interrupted, original kept for the next session");
+                                return;
                             }
                             Ok(n) => {
                                 buf.truncate(n);
@@ -381,18 +433,11 @@ impl Transfer {
                 }
                 budget -= chunk.len();
             }
-            if o.held.is_none() && o.sent >= o.size && !o.ended {
-                o.ended = send(false, json!({"t": "end", "id": o.id}).to_string().as_bytes());
-                done = o.ended;
+            if o.held.is_none() && o.sent == o.size && o.awaiting_ack.is_none()
+                && send(false, json!({"t": "end", "id": o.id}).to_string().as_bytes())
+            {
+                o.awaiting_ack = Some(now);
             }
-        }
-        if done {
-            let o = self.outgoing.take().expect("outgoing");
-            let sent = outbox().join("Sent");
-            let name = o.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let _ = fs::create_dir_all(&sent);
-            let _ = fs::rename(&o.path, unique(&sent, &name));
-            crate::say!("sent a file to the browser: {name} ({} KB)", o.size / 1024);
         }
     }
 
@@ -411,24 +456,24 @@ impl Transfer {
                 continue;
             }
             let mark = (meta.len(), meta.modified().unwrap_or(SystemTime::UNIX_EPOCH));
-            if pick.is_none() && self.seen.get(&path) == Some(&mark) {
+            if pick.is_none() && self.deferred.get(&path) != Some(&mark) && self.seen.get(&path) == Some(&mark) {
                 if mark.0 > MAX_OUT {
                     if self.too_big.insert(path.clone()) {
                         crate::say!("not sent to the browser (over 2 GB): {name}");
                     }
                 } else {
-                    pick = Some((path.clone(), name, mark.0));
+                    pick = Some((path.clone(), name, mark));
                 }
             }
             now_seen.insert(path, mark);
         }
         self.seen = now_seen;
-        let Some((path, name, size)) = pick else { return };
+        let Some((path, name, (size, modified))) = pick else { return };
         let Ok(file) = File::open(&path) else { return };
         let id = self.next_id;
         self.next_id += 1;
         self.text(json!({"t": "file", "id": id, "name": name, "size": size}));
-        self.outgoing = Some(Outgoing { id, path, file, size, sent: 0, held: None, ended: false });
+        self.outgoing = Some(Outgoing { id, path, file, size, sent: 0, held: None, modified, awaiting_ack: None });
     }
 }
 
@@ -441,6 +486,33 @@ impl Drop for Transfer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archive_only_after_matching_receipt() {
+        let dir = std::env::temp_dir().join(format!("anywhere-ack-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("example.txt");
+        fs::write(&path, b"abc").unwrap();
+        let outgoing = |size| Outgoing {
+            id: 7, path: path.clone(), file: File::open(&path).unwrap(), size, sent: 0,
+            held: None, modified: fs::metadata(&path).unwrap().modified().unwrap(), awaiting_ack: None,
+        };
+        let mut transfer = Transfer::new();
+        transfer.outgoing = Some(outgoing(4));
+        transfer.send_file(QUEUE, |binary, _| {
+            assert!(binary, "short read must not send end");
+            true
+        });
+        assert!(transfer.outgoing.is_none());
+        assert!(path.exists());
+        transfer.outgoing = Some(outgoing(3));
+        transfer.send_file(QUEUE, |_, _| true);
+        transfer.on_message(false, br#"{"t":"received","id":6}"#);
+        assert!(path.exists());
+        transfer.on_message(false, br#"{"t":"received","id":7}"#);
+        assert_eq!(fs::read(dir.join("Sent/example.txt")).unwrap(), b"abc");
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn names_are_made_safe() {

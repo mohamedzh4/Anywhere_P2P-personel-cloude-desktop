@@ -18,9 +18,12 @@ export function attachShare(ctl, video, ui) {
   const queue = [];       // files waiting to go to the PC
   let sending = false;
   let nextId = 1;
+  let active = null;
+  let stopped = false;
+  let clipVersion = 0;
   const waiting = new Map(); // id -> name, sent and waiting for "saved"
 
-  const open = () => ctl.readyState === 'open';
+  const open = () => !stopped && ctl.readyState === 'open';
   const sendJson = (o) => { if (open()) ctl.send(JSON.stringify(o)); };
   ctl.bufferedAmountLowThreshold = HIGH / 2;
 
@@ -32,10 +35,12 @@ export function attachShare(ctl, video, ui) {
 
   // ----- PC -> browser -----
   const writeClip = async () => {
-    if (pendingClip == null) return;
+    if (stopped || !perm.clip || pendingClip == null) return;
+    const version = clipVersion;
     const text = pendingClip;
     try {
       await navigator.clipboard.writeText(text);
+      if (version !== clipVersion) return;
       if (pendingClip === text) pendingClip = null;
       lastSentClip = text; // do not send it back on the next paste
     } catch (_) { /* needs focus or a click: tried again on the next one */ }
@@ -63,34 +68,46 @@ export function attachShare(ctl, video, ui) {
     switch (m.t) {
       case 'perm':
         perm = { clip: !!m.clip, files: !!m.files };
+        if (!perm.clip) {
+          clipVersion++;
+          pendingClip = lastSentClip = null;
+        }
+        if (!perm.files) {
+          queue.length = 0;
+          incoming = null;
+          active?.controller.abort();
+        }
         showPerm();
         break;
       case 'clip':
         if (!perm.clip || typeof m.text !== 'string') break;
         pendingClip = m.text;
-        writeClip().then(() => ui.toast(pendingClip == null
+        writeClip().then(() => !stopped && perm.clip && ui.toast(pendingClip == null
           ? 'Copied from your PC'
           : 'Text copied on your PC: click or press a key here to bring it to this computer'));
         break;
       case 'file':
+        if (!perm.files || m.size > MAX_FROM_PC) break;
         incoming = { id: m.id, name: String(m.name || 'file'), size: Number(m.size) || 0, got: 0, parts: [] };
         ui.toast(`Receiving ${incoming.name}…`);
         break;
       case 'end':
         if (incoming && incoming.id === m.id && incoming.got === incoming.size) {
           save(incoming.name, incoming.parts);
-          ui.toast(`Downloaded ${incoming.name}`);
+          sendJson({ t: 'received', id: m.id });
+          ui.toast(`Received ${incoming.name}`);
         }
         incoming = null;
         break;
       case 'abort':
-        if (incoming?.id === m.id) { ui.toast(`${incoming.name} stopped: files were switched off on the PC`); incoming = null; }
+        if (incoming?.id === m.id) { ui.toast(`${incoming.name} stopped: ${m.why || 'files were switched off on the PC'}`); incoming = null; }
         break;
       case 'saved':
         ui.toast(`Saved on your PC: ${m.name}`);
         waiting.delete(m.id);
         break;
       case 'deny':
+        if (active?.id === m.id) active.controller.abort();
         ui.toast(`${waiting.get(m.id) || 'File'} not sent: ${m.why || 'refused'}`);
         waiting.delete(m.id);
         break;
@@ -98,10 +115,17 @@ export function attachShare(ctl, video, ui) {
   };
 
   // ----- browser -> PC -----
-  const drain = () => new Promise((res) => {
-    if (ctl.bufferedAmount < HIGH) return res();
-    const f = () => { ctl.removeEventListener('bufferedamountlow', f); res(); };
-    ctl.addEventListener('bufferedamountlow', f);
+  const drain = (signal) => new Promise((resolve) => {
+    if (signal.aborted || !open() || ctl.bufferedAmount < HIGH) return resolve();
+    const finish = () => {
+      ctl.removeEventListener('bufferedamountlow', finish);
+      ctl.removeEventListener('close', finish);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    };
+    ctl.addEventListener('bufferedamountlow', finish);
+    ctl.addEventListener('close', finish);
+    signal.addEventListener('abort', finish);
   });
 
   const pump = async () => {
@@ -112,17 +136,31 @@ export function attachShare(ctl, video, ui) {
         const file = queue.shift();
         if (!perm.files) { ui.toast('Files are switched off on the PC'); queue.length = 0; break; }
         const id = nextId++;
+        const controller = new AbortController();
+        active = { id, controller };
         waiting.set(id, file.name);
         sendJson({ t: 'file', id, name: file.name, size: file.size });
         ui.toast(`Sending ${file.name}…`);
-        for (let at = 0; at < file.size && open(); at += CHUNK) {
-          await drain();
-          ctl.send(await file.slice(at, at + CHUNK).arrayBuffer());
+        const allowed = () => open() && perm.files && !controller.signal.aborted;
+        try {
+          for (let at = 0; at < file.size && allowed(); at += CHUNK) {
+            await drain(controller.signal);
+            if (!allowed()) break;
+            const chunk = await file.slice(at, at + CHUNK).arrayBuffer();
+            if (allowed()) ctl.send(chunk);
+          }
+          if (allowed()) sendJson({ t: 'end', id });
+        } catch (_) {
+          controller.abort();
+          if (open()) ui.toast('A file could not be sent');
+        } finally {
+          active = null;
+          if (controller.signal.aborted) {
+            waiting.delete(id);
+            sendJson({ t: 'cancel', id });
+          }
         }
-        sendJson({ t: 'end', id });
       }
-    } catch (_) {
-      ui.toast('A file could not be read');
     } finally {
       sending = false;
     }
@@ -160,7 +198,9 @@ export function attachShare(ctl, video, ui) {
     async beforePaste() {
       if (!perm.clip || !navigator.clipboard?.readText) return;
       try {
+        const version = clipVersion;
         const text = await navigator.clipboard.readText();
+        if (stopped || version !== clipVersion || !perm.clip) return;
         if (text && text !== lastSentClip && text.length <= 1_000_000) {
           lastSentClip = text;
           sendJson({ t: 'clip', text });
@@ -172,6 +212,13 @@ export function attachShare(ctl, video, ui) {
     /** A click or key here: the moment browsers allow writing the clipboard. */
     onGesture: writeClip,
     stop() {
+      stopped = true;
+      clipVersion++;
+      pendingClip = lastSentClip = null;
+      active?.controller.abort();
+      ctl.onmessage = null;
+      ui.filesButton.onclick = ui.fileInput.onchange = null;
+      waiting.clear();
       queue.length = 0; incoming = null;
       root.removeEventListener('dragenter', onEnter);
       root.removeEventListener('dragover', onOver);

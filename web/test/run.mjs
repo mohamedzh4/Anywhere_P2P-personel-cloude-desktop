@@ -82,9 +82,9 @@ await test('network: strict networks are recognised from the offer', async () =>
   const { describeNetwork } = await import('../js/connect.js');
   const c = (port, ip = '198.51.100.7') => `a=candidate:1 1 udp 1686052607 ${ip} ${port} typ srflx raddr 0.0.0.0 rport 0`;
   eq(/strict/.test(describeNetwork([c(40001), c(40002)].join('\r\n'))), true, 'two ports = strict');
-  eq(/easy/.test(describeNetwork([c(40001), c(40001)].join('\r\n'))), true, 'one port = easy');
+  eq(/uncertain/.test(describeNetwork([c(40001), c(40001)].join('\r\n'))), true, 'one port = uncertain');
   eq(/UDP/.test(describeNetwork('a=candidate:1 1 udp 1 abc.local 5 typ host')), true, 'no public address');
-  eq(/easy/.test(describeNetwork([c(40001), c(40009, '2001:db8::1')].join('\r\n'))), true, 'IPv6 ignored');
+  eq(/uncertain/.test(describeNetwork([c(40001), c(40009, '2001:db8::1')].join('\r\n'))), true, 'IPv6 ignored');
 });
 
 await test('relay: only stun/turn servers from the PC are used', async () => {
@@ -153,6 +153,101 @@ await test('phone keyboard: typing, corrections and backspace become text and ke
   eq(read().join(','), 'Backspace,Backspace,Backspace,Backspace,Backspace,Backspace', 'backspace past what was typed still reaches the PC');
   eq(box.value, base, 'box reset');
   eq(hex.enc(I.encodeText('é\n')), '0d0300c3a90a', 'text layout matches Rust');
+});
+
+await test('connection: failed offer closes its peer', async () => {
+  const { makePeer } = await import('../js/connect.js');
+  let closed = false;
+  globalThis.RTCPeerConnection = class {
+    addTransceiver() { throw new Error('failed preparation'); }
+    close() { closed = true; }
+  };
+  try {
+    await makePeer([], 10).catch((e) => eq(e.message, 'failed preparation', 'failure reported'));
+    eq(closed, true, 'peer closed');
+  } finally {
+    delete globalThis.RTCPeerConnection;
+  }
+});
+
+await test('connection: a late public candidate reaches the host encrypted once', async () => {
+  const { connect } = await import('../js/connect.js');
+  const line = 'candidate:1 1 udp 123 198.51.100.2 45001 typ srflx raddr 0.0.0.0 rport 0';
+  const relays = N.DEFAULT_RELAYS.splice(0);
+  const original = { ready: N.RelayPool.prototype.ready, publish: N.RelayPool.prototype.publish };
+  const late = [];
+  let response;
+  globalThis.RTCPeerConnection = class extends EventTarget {
+    iceGatheringState = 'complete';
+    addTransceiver() { return {}; }
+    createDataChannel() { return {}; }
+    createOffer() { return { sdp: 'v=0\r\n' }; }
+    setLocalDescription(offer) { this.localDescription = offer; }
+    setRemoteDescription() { this.localDescription.sdp += 'a=' + line + '\r\n'; }
+    close() { this.connectionState = 'closed'; this.dispatchEvent(new Event('connectionstatechange')); }
+  };
+  globalThis.RTCRtpReceiver = {};
+  N.RelayPool.prototype.ready = async () => 1;
+  N.RelayPool.prototype.publish = async function (ev) {
+    const m = JSON.parse(ev.content);
+    const sid = P.b64.dec(m.sid);
+    const reply = (body) => this.onEvent({ pubkey: 'test-host', content: JSON.stringify({ v: 1, sid: m.sid, ...body }) });
+    if (m.t === 'hello') {
+      response = P.respond(v.pc_code, v.password, sid, P.b64.dec(m.ya), P.randomBytes(64));
+      reply({ t: 'ack', yb: P.b64.enc(response.ybBytes), tag: P.b64.enc(response.keys.tagH) });
+    } else if (m.t === 'offer') {
+      const answer = await P.seal(response.keys.kH2b, P.aad('h2b', sid), new TextEncoder().encode('v=0'));
+      reply({ t: 'answer', sdp: P.b64.enc(answer) });
+    } else if (m.t === 'candidate') {
+      late.push(P.open(response.keys.kB2h, P.aad('b2h-ice', sid), P.b64.dec(m.ice)));
+    }
+  };
+  let session;
+  try {
+    session = await connect(v.pc_code, v.password, () => {});
+    session.pc.dispatchEvent(Object.assign(new Event('icecandidate'), { candidate: { candidate: line } }));
+    for (let i = 0; !late.length && i < 50; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+    eq(late.length, 1, 'one late candidate');
+    eq(new TextDecoder().decode(await late[0]), line, 'sealed candidate');
+  } finally {
+    session?.pc.close();
+    Object.assign(N.RelayPool.prototype, original);
+    N.DEFAULT_RELAYS.push(...relays);
+    delete globalThis.RTCPeerConnection;
+    delete globalThis.RTCRtpReceiver;
+  }
+});
+
+await test('sharing: revocation clears a pending copy and refusal stops an upload', async () => {
+  const { attachShare } = await import('../js/share.js');
+  const ctl = Object.assign(new EventTarget(), { readyState: 'open', bufferedAmount: 2 ** 20 });
+  const sent = [];
+  ctl.send = (data) => sent.push(typeof data === 'string' ? JSON.parse(data) : data);
+  const ui = { root: new EventTarget(), drop: { dataset: {} }, filesButton: {}, fileInput: {}, toast() {} };
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  let writes = 0;
+  const clipboard = { async writeText() { writes++; throw new Error('focus required'); } };
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard } });
+  const share = attachShare(ctl, null, ui);
+  const receive = (msg) => ctl.onmessage({ data: JSON.stringify(msg) });
+  try {
+    receive({ t: 'perm', clip: true, files: true });
+    receive({ t: 'clip', text: 'sample' });
+    receive({ t: 'perm', clip: false, files: true });
+    await share.onGesture();
+    eq(writes, 1, 'no second clipboard write');
+    let reads = 0;
+    ui.fileInput.files = [{ name: 'large', size: 123456, slice() { reads++; } }];
+    ui.fileInput.onchange();
+    receive({ t: 'deny', id: sent[0].id });
+    await new Promise((resolve) => setImmediate(resolve));
+    eq(reads, 0, 'refusal cancels the blocked read');
+    eq(sent.at(-1).t, 'cancel', 'cancel without end');
+  } finally {
+    share.stop();
+    if (previous) Object.defineProperty(globalThis, 'navigator', previous);
+    else delete globalThis.navigator;
+  }
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

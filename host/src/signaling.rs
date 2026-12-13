@@ -6,11 +6,11 @@
 //!   B→H hello  {v:1, t:"hello",  sid, ya}
 //!   H→B ack    {v:1, t:"ack",    sid, yb, tag}          tag = tag_h
 //!   B→H offer  {v:1, t:"offer",  sid, tag, sdp}         tag = tag_b, sdp sealed with k_b2h
+//!   B→H candidate {v:1, t:"candidate", sid, ice}   late ICE candidate sealed with aad b2h-ice
 //!   H→B answer {v:1, t:"answer", sid, sdp, plan, relay_ok, why?}
 //!                                                       sdp sealed with k_h2b; plan: direct |
-//!                                                       spray | birthday | harder | relay | strict
-//!                                                       (strict: only a relay would work, none
-//!                                                       ready, `why`); relay_ok: one is ready
+//!                                                       spray | birthday | harder | relay | uncertain
+//!                                                       relay_ok: a relay is configured
 //!   H→B relay  {v:1, t:"relay",  sid, ice}              a relay is ready and a plain direct path is
 //!                                                       not certain: ice (iceServers JSON, sealed
 //!                                                       with k_h2b, aad "h2b-ice"); the browser
@@ -129,6 +129,8 @@ impl Guard {
 #[derive(Default)]
 pub struct HostState {
     pub session: Option<session::Handle>,
+    pub connecting: Option<session::Handle>,
+    pub generation: u64,
     pub guard: Guard,
     pub relays_up: usize,
     pub relays_total: usize,
@@ -146,6 +148,11 @@ pub struct HostState {
 }
 
 impl HostState {
+    pub fn cancel_connecting(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.connecting = None;
+    }
+
     pub fn log(&mut self, msg: impl Into<String>) {
         crate::say!("{} {}", clock(), msg.into());
     }
@@ -157,6 +164,8 @@ fn clock() -> String {
 }
 
 struct Pending {
+    candidates: Option<Box<dyn Fn(String) + Send>>,
+    generation: u64,
     browser: String,
     keys: pake::SessionKeys,
     created: Instant,
@@ -190,15 +199,28 @@ pub fn run(cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>, opts: session:
     };
 
     loop {
-        let ev = rx.recv_timeout(Duration::from_secs(1));
+        let delay = if state.lock().expect("state").connecting.is_some() { 20 } else { 1000 };
+        let ev = rx.recv_timeout(Duration::from_millis(delay));
         if let Ok(mut s) = state.lock() {
             s.relays_up = pool.connected();
+            if s.connecting.as_ref().is_some_and(|h| h.is_done()) {
+                s.connecting = None;
+            } else if s.connecting.as_ref().is_some_and(|h| h.ready()) {
+                let next = s.connecting.take().expect("ready");
+                if let Some(old) = s.session.take() {
+                    old.stop();
+                    s.log("previous session replaced");
+                }
+                next.activate();
+                s.session = Some(next);
+                s.log("browser connected");
+            }
             if s.session.as_ref().is_some_and(|h| h.is_done()) {
                 s.session = None;
                 s.log("session ended");
             }
         }
-        pending.retain(|_, p| p.created.elapsed() < Duration::from_secs(60));
+        pending.retain(|_, p| p.created.elapsed() < Duration::from_secs(if p.candidates.is_some() { 25 } else { 60 }));
         let Ok(ev) = ev else { continue };
         if ev.pubkey == keys.pubkey {
             continue; // our own message, echoed by the relay
@@ -220,6 +242,7 @@ pub fn run(cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>, opts: session:
                     send(&ev.pubkey, json!({"v":1,"t":"error","sid":sid_b64,"reason":"paused"}));
                     continue;
                 }
+                let generation = state.lock().expect("state").generation;
                 let verdict = state.lock().map(|mut s| s.guard.attempt(Instant::now())).unwrap_or(Verdict::Locked);
                 match verdict {
                     Verdict::Locked => {
@@ -238,16 +261,32 @@ pub fn run(cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>, opts: session:
                 };
                 let Some((yb, k)) = pake::respond(&code, &password, &sid, &ya, &pake::random_bytes()) else { continue };
                 send(&ev.pubkey, json!({"v":1,"t":"ack","sid":sid_b64,"yb":B64.encode(yb),"tag":B64.encode(k.tag_h)}));
-                pending.insert(sid, Pending { browser: ev.pubkey.clone(), keys: k, created: Instant::now(), relayed: false, ice: None });
+                pending.insert(sid, Pending { candidates: None, generation, browser: ev.pubkey.clone(), keys: k, created: Instant::now(), relayed: false, ice: None });
+            }
+            Some("candidate") => {
+                let Some(p) = pending.get(&sid) else { continue };
+                let Some(add) = &p.candidates else { continue };
+                if p.browser != ev.pubkey { continue; }
+                let Some(ice) = b64(&msg, "ice").filter(|v| v.len() <= 2048) else { continue };
+                if let Some(line) = pake::open(&p.keys.k_b2h, &pake::aad("b2h-ice", &sid), &ice)
+                    .and_then(|bytes| String::from_utf8(bytes).ok())
+                {
+                    add(line);
+                }
             }
             Some("offer") => {
-                if state.lock().map(|s| s.paused).unwrap_or(true) {
-                    pending.remove(&sid);
-                    continue;
-                }
                 let Some(p) = pending.get(&sid) else { continue };
-                if p.browser != ev.pubkey {
+                if p.candidates.is_some() || p.browser != ev.pubkey {
                     continue; // not the browser that said hello
+                }
+                let cancelled = {
+                    let s = state.lock().expect("state");
+                    s.paused || s.generation != p.generation
+                };
+                if cancelled {
+                    pending.remove(&sid);
+                    send(&ev.pubkey, json!({"v":1,"t":"error","sid":sid_b64,"reason":"paused"}));
+                    continue;
                 }
                 let tag_ok = b64(&msg, "tag").is_some_and(|t| pake::tags_equal(&t, &p.keys.tag_b));
                 if !tag_ok {
@@ -263,11 +302,6 @@ pub fn run(cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>, opts: session:
                 {
                     let mut s = state.lock().expect("state");
                     s.guard.success();
-                    // One viewer at a time: a new proven browser replaces the old one.
-                    if let Some(old) = s.session.take() {
-                        old.stop();
-                        s.log("previous session replaced");
-                    }
                 }
                 let relay_round =
                     p.relayed && msg.get("relay").and_then(Value::as_bool) == Some(true);
@@ -291,6 +325,7 @@ pub fn run(cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>, opts: session:
                     session::start(&sdp, o.clone(), mode)
                 };
                 let mut why: Option<String> = relay_ready.as_ref().err().cloned();
+                let mut relay_ok = relay_ready.is_ok();
                 let started = match started {
                     Ok(session::Started::NeedRelay) => match crate::relay::fetch(&c) {
                         Ok(r) => {
@@ -332,6 +367,7 @@ pub fn run(cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>, opts: session:
                                 );
                                 continue;
                             }
+                            relay_ok = false;
                             why = Some(e);
                             // Still try: some strict networks let it through.
                             session::start(&sdp, o, session::Mode::Auto { relay_ready: false, harder: false })
@@ -344,6 +380,7 @@ pub fn run(cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>, opts: session:
                         answer,
                         handle,
                         plan,
+                        uncertain,
                     }) => {
                         let sealed = pake::seal(
                             &p.keys.k_h2b,
@@ -352,19 +389,36 @@ pub fn run(cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>, opts: session:
                             pake::random_bytes(),
                         );
                         let plan = match plan {
-                            crate::net::Plan::Relay if !relay_round => "strict",
+                            crate::net::Plan::Relay if !relay_round => "uncertain",
+                            crate::net::Plan::Direct if uncertain => "uncertain",
                             other => other.name(),
                         };
                         let mut body = json!({"v":1,"t":"answer","sid":sid_b64,"sdp":B64.encode(sealed),
-                            "plan":plan,"relay_ok":relay_ready.is_ok()});
-                        if plan == "strict" {
+                            "plan":plan,"relay_ok":relay_ok});
+                        if !relay_ok {
                             body["why"] = json!(why.unwrap_or_default());
                         }
-                        send(&ev.pubkey, body);
-                        if let Ok(mut s) = state.lock() {
-                            s.session = Some(handle);
-                            s.log("browser connected with the right password");
+                        let mut s = state.lock().expect("state");
+                        if s.paused || s.generation != p.generation {
+                            drop(s);
+                            send(&ev.pubkey, json!({"v":1,"t":"error","sid":sid_b64,"reason":"paused"}));
+                            continue;
                         }
+                        pending.insert(sid, Pending {
+                            candidates: Some(Box::new(handle.candidate_sink())),
+                            ice: None,
+                            created: Instant::now(),
+                            ..p
+                        });
+                        s.connecting = None;
+                        if s.session.is_none() {
+                            handle.activate();
+                            s.session = Some(handle);
+                        } else {
+                            s.connecting = Some(handle);
+                        }
+                        drop(s);
+                        send(&ev.pubkey, body);
                     }
                     Ok(session::Started::NeedRelay) => {}
                     Err(e) => {

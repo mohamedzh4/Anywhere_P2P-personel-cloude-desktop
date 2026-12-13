@@ -50,6 +50,7 @@ fn stun_query(sock: &UdpSocket, servers: &[String], timeout: Duration, want: usi
     for s in servers {
         let Ok(addrs) = s.to_socket_addrs() else { continue };
         if let Some(addr) = addrs.into_iter().find(|a| a.is_ipv6() == v6) {
+            if asks.iter().any(|a| a.0 == addr) { continue; }
             asks.push((addr, crate::pake::random_bytes(), false));
         }
     }
@@ -176,6 +177,8 @@ pub enum Nat {
     Counting,
     /// A new public port per destination, in no visible order.
     Random,
+    /// A single observation cannot establish mapping stability.
+    Uncertain,
     /// No public IPv4 address found (UDP blocked, or IPv6 only).
     Unknown,
 }
@@ -185,6 +188,7 @@ impl Nat {
         if ports.is_empty() {
             return Nat::Unknown;
         }
+        if ports.len() == 1 { return Nat::Uncertain; }
         match port_pattern(ports) {
             PortPattern::Stable => Nat::Easy,
             PortPattern::Sequential { .. } => Nat::Counting,
@@ -199,6 +203,7 @@ impl Nat {
             Nat::Easy => "easy",
             Nat::Counting => "strict, ports count up",
             Nat::Random => "strict, random ports",
+            Nat::Uncertain => "only one public port observed",
             Nat::Unknown => "no public IPv4 found",
         }
     }
@@ -237,9 +242,8 @@ impl Plan {
 
 /// Default: direct. One strict side: punch harder from this PC. Both strict
 /// (or the browser has no public IPv4): relay, unless both have IPv6.
-pub fn plan(host: Nat, browser: Nat, same_public_ip: bool, both_ipv6: bool) -> Plan {
+pub fn plan(host: Nat, browser: Nat, both_ipv6: bool) -> Plan {
     let p = match (host, browser) {
-        _ if same_public_ip => Plan::Direct,
         // No STUN answer here: UDP is blocked or filtered. Only this PC's own
         // relay (over TLS 443) can work; without one, still try.
         (Nat::Unknown, _) => Plan::Relay,
@@ -673,27 +677,24 @@ a=candidate:5 1 udp 1686052607 2001:db8::5 40003 typ srflx raddr :: rport 0\r\n"
     #[test]
     fn plans() {
         use Nat::*;
-        assert_eq!(plan(Easy, Easy, false, false), Plan::Direct);
-        assert_eq!(plan(Easy, Random, false, false), Plan::Spray);
-        assert_eq!(plan(Easy, Counting, false, false), Plan::Spray);
-        assert_eq!(plan(Random, Easy, false, false), Plan::Birthday);
-        assert_eq!(plan(Random, Random, false, false), Plan::Relay);
-        assert_eq!(plan(Counting, Random, false, false), Plan::Relay);
-        assert_eq!(plan(Easy, Unknown, false, false), Plan::Relay);
+        assert_eq!(plan(Easy, Easy, false), Plan::Direct);
+        assert_eq!(plan(Easy, Random, false), Plan::Spray);
+        assert_eq!(plan(Easy, Counting, false), Plan::Spray);
+        assert_eq!(plan(Random, Easy, false), Plan::Birthday);
+        assert_eq!(plan(Random, Random, false), Plan::Relay);
+        assert_eq!(plan(Counting, Random, false), Plan::Relay);
+        assert_eq!(plan(Easy, Unknown, false), Plan::Relay);
         assert_eq!(
-            plan(Random, Random, false, true),
+            plan(Random, Random, true),
             Plan::Direct,
             "IPv6 on both"
         );
-        assert_eq!(
-            plan(Random, Random, true, false),
-            Plan::Direct,
-            "same network"
-        );
-        assert_eq!(plan(Unknown, Random, false, false), Plan::Relay, "UDP blocked here: only this PC's relay (TLS) works");
-        assert_eq!(plan(Unknown, Easy, false, false), Plan::Relay);
+        assert_eq!(plan(Uncertain, Easy, false), Plan::Direct);
+        assert_eq!(Nat::from_ports(&[4000, 4000]), Easy);
+        assert_eq!(plan(Unknown, Random, false), Plan::Relay, "UDP blocked here: only this PC's relay (TLS) works");
+        assert_eq!(plan(Unknown, Easy, false), Plan::Relay);
         assert_eq!(Nat::from_ports(&[]), Unknown);
-        assert_eq!(Nat::from_ports(&[4000]), Easy);
+        assert_eq!(Nat::from_ports(&[4000]), Uncertain);
         assert_eq!(Nat::from_ports(&[4000, 52000]), Random);
     }
 

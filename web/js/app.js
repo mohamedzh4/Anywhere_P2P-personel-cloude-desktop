@@ -47,15 +47,12 @@ let failed = null;
 
 function showFix() {
   if (!failed) return;
-  const strict = failed.plan === 'strict' || failed.kind === 'norelay';
-  $('fix-title').textContent = strict ? 'Both networks are strict' : 'No direct path between the two networks';
-  $('fix-why').textContent = strict
-    ? 'Your PC\'s network and this one both give a new public port for every destination, so neither side can find the other\'s door. Three ways around it:'
-    : `${failed.network || ''} The PC also tried harder (port guessing), without luck. Three ways around it:`;
+  $('fix-title').textContent = failed.kind === 'norelay' ? 'Relay unavailable' : 'No working connection';
+  $('fix-why').textContent = failed.network || 'The PC answered, but the connection could not be established.';
   const ready = failed.relayOk;
   $('relay-text').textContent = ready
     ? 'Your PC has a relay ready. The stream then goes through Cloudflare\'s relay server, still encrypted end to end (the relay cannot see it).'
-    : `Your PC has no relay ready${failed.why ? `: ${failed.why}` : ''}. On the PC, in the Anywhere window, click Stop sharing, then under Connection choose Shared or My Cloudflare.`;
+    : failed.why || 'On the PC, stop sharing and choose Shared or My Cloudflare under Connection.';
   $('try-relay').hidden = !ready;
   $('fix').showModal();
 }
@@ -63,9 +60,8 @@ $('fix-open').onclick = showFix;
 $('fix-close').onclick = () => $('fix').close();
 $('try-relay').onclick = () => { $('fix').close(); start({ relay: true }); };
 
-// The order: direct; then once more, harder (birthday ports and port spraying
-// together); then the relay, when the PC has one.
-async function start({ relay = false, harder = false } = {}) {
+// Prefer the configured relay on retry. Otherwise retry direct once.
+async function start({ relay = false, harder = false, previousWhy = '' } = {}) {
   const code = $('code').value, password = $('password').value.trim();
   if (!password) return step('Type the password shown on your PC.', true);
   store.set($('remember').checked ? code.replace(/\D/g, '') : '');
@@ -89,16 +85,16 @@ async function start({ relay = false, harder = false } = {}) {
         return await start({ relay: true });
       }
       step('No direct path yet; trying harder…');
-      return await start({ harder: true });
+      return await start({ harder: true, previousWhy: session?.why });
     }
     step(err.message || String(err), true);
     orbit.set('idle');
     dock('Not connected');
-    if (err.kind === 'nopath' || err.kind === 'norelay') {
-      failed = { kind: err.kind, plan: session?.plan, relayOk: err.kind !== 'norelay' && !!session?.relayOk,
-                 why: session?.why || '', network: err.network };
+    if (['nopath', 'norelay', 'relayfail'].includes(err.kind)) {
+      failed = { kind: err.kind, plan: session?.plan, relayOk: !previousWhy && err.kind !== 'norelay' && !!session?.relayOk,
+                 why: err.kind === 'norelay' ? err.message : previousWhy || session?.why || '', network: err.network };
       $('fix-open').hidden = false;
-      if (session?.plan === 'strict') showFix();
+      if (err.kind === 'norelay') showFix();
     }
   } finally {
     $('go').disabled = false;
@@ -107,7 +103,7 @@ async function start({ relay = false, harder = false } = {}) {
 $('form').addEventListener('submit', (e) => { e.preventDefault(); start(); });
 
 // ---------- player ----------
-async function play({ pc, fast, reliable, ctl, plan }) {
+async function play({ pc, fast, reliable, ctl, plan, relayOk }) {
   const video = $('video');
   // Take the tracks from the receivers: they exist from the moment the
   // transceivers were added, while `ontrack` already fired during connect()
@@ -131,13 +127,33 @@ async function play({ pc, fast, reliable, ctl, plan }) {
         return e;
       };
       // Direct tries give up sooner; the relay gets longer (TLS and two relays).
-      const t = setTimeout(() => reject(fail()), plan === 'relay' ? 25000 : 18000);
-      pc.addEventListener('connectionstatechange', () => {
-        if (pc.connectionState === 'connected') { clearTimeout(t); resolve(); }
-        if (pc.connectionState === 'failed') { clearTimeout(t); reject(fail()); }
-      });
+      const directMs = plan === 'uncertain' && relayOk ? 8000 : 18000;
+      const t = setTimeout(() => reject(fail()), plan === 'relay' ? 25000 : directMs);
+      const check = () => {
+        if (!['connected', 'failed', 'closed'].includes(pc.connectionState)) return;
+        clearTimeout(t);
+        pc.removeEventListener('connectionstatechange', check);
+        if (pc.connectionState === 'connected') resolve();
+        else reject(fail());
+      };
+      pc.addEventListener('connectionstatechange', check);
+      check();
     });
   } catch (e) {
+    try {
+      const report = await pc.getStats();
+      const pairs = new Set();
+      let relayFound = false;
+      report.forEach((stat) => {
+        if (stat.type === 'local-candidate' && stat.candidateType === 'relay') relayFound = true;
+        if (stat.type !== 'candidate-pair') return;
+        const local = report.get(stat.localCandidateId)?.candidateType;
+        const remote = report.get(stat.remoteCandidateId)?.candidateType;
+        pairs.add(`${local || '?'} → ${remote || '?'} (${stat.state})`);
+      });
+      if (pairs.size) e.network += ' ICE: ' + [...pairs].join(', ') + '.';
+      if (plan === 'relay' && !relayFound) e.network += ' The browser obtained no TURN address.';
+    } catch (_) {}
     try { pc.close(); } catch (_) {}
     video.srcObject = null;
     throw e;
@@ -159,6 +175,8 @@ async function play({ pc, fast, reliable, ctl, plan }) {
   const share = attachShare(ctl, video, {
     root: $('player'), drop: $('drop'), toast, filesButton: $('send-files'), fileInput: $('file-input'),
   });
+  const events = new AbortController();
+  const { signal } = events;
   const stopInput = attachInput(video, fast, reliable, share);
   $('sound').onclick = () => {
     video.muted = !video.muted;
@@ -166,7 +184,7 @@ async function play({ pc, fast, reliable, ctl, plan }) {
     $('sound').textContent = video.muted ? 'Sound off' : 'Sound on';
   };
   $('sound').textContent = video.muted ? 'Sound off' : 'Sound on';
-  video.addEventListener('volumechange', () => { $('sound').textContent = video.muted ? 'Sound off' : 'Sound on'; });
+  video.addEventListener('volumechange', () => { $('sound').textContent = video.muted ? 'Sound off' : 'Sound on'; }, { signal });
   const touch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
   $('player').classList.toggle('touch', touch);
   const stopTouch = attachTouch(video, reliable);
@@ -189,13 +207,13 @@ async function play({ pc, fast, reliable, ctl, plan }) {
     clearTimeout(idle);
     idle = setTimeout(() => $('bar').classList.add('idle'), 2500);
   };
-  document.addEventListener('mousemove', () => { if (!document.pointerLockElement) wake(); });
+  document.addEventListener('mousemove', () => { if (!document.pointerLockElement) wake(); }, { signal });
   wake();
   document.addEventListener('pointerlockchange', () => {
     $('hint').textContent = document.pointerLockElement
       ? 'Hold Esc to free the mouse'
       : 'Click the picture to control your PC';
-  });
+  }, { signal });
   if (touch) {
     $('hint').textContent = 'Tap to click · hold to right click · two fingers to scroll';
     setTimeout(() => { $('hint').textContent = ''; }, 6000);
@@ -214,8 +232,18 @@ async function play({ pc, fast, reliable, ctl, plan }) {
     }
   };
   $('toggle-stats').onclick = () => { $('stats').hidden = !$('stats').hidden; };
+  let reconnectTimer;
+  let ended = false;
   const end = (msg) => {
-    stopInput(); stopStats(); stopTouch(); kbd.close(); share.stop();
+    if (ended) return;
+    ended = true;
+    clearTimeout(reconnectTimer);
+    clearTimeout(tip);
+    clearTimeout(idle);
+    $('toast').hidden = true;
+    pc.removeEventListener('connectionstatechange', onState);
+    events.abort();
+    stopInput(); stopStats(); stopTouch(); kbd.stop(); share.stop();
     try { pc.close(); } catch (_) {}
     video.srcObject = null;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -226,9 +254,19 @@ async function play({ pc, fast, reliable, ctl, plan }) {
     step(msg || 'Disconnected.', !!msg);
   };
   $('disconnect').onclick = () => end();
-  pc.addEventListener('connectionstatechange', () => {
-    if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) {
-      end(last.path ? 'The connection to your PC was lost.' : 'Could not keep the connection.');
+  const lost = () => end(last.path ? 'The connection to your PC was lost.' : 'Could not keep the connection.');
+  const onState = () => {
+    if (['failed', 'closed'].includes(pc.connectionState)) return lost();
+    if (pc.connectionState === 'disconnected' && !reconnectTimer) {
+      toast('Reconnecting…');
+      clearTimeout(tip);
+      reconnectTimer = setTimeout(lost, 10000);
+    } else if (pc.connectionState === 'connected' && reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+      toast('Reconnected');
     }
-  });
+  };
+  pc.addEventListener('connectionstatechange', onState);
+  onState();
 }

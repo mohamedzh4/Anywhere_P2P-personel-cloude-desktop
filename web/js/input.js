@@ -119,19 +119,21 @@ export function attachInput(video, fast, reliable, hooks = {}) {
   };
   const releaseAll = () => { down.clear(); send(reliable, RELEASE_ALL); };
 
-  video.addEventListener('mousemove', onMove);
-  document.addEventListener('mousemove', (e) => { if (locked()) onMove(e); });
-  video.addEventListener('mousedown', onDown);
-  video.addEventListener('mouseup', onUp);
-  video.addEventListener('wheel', onWheel, { passive: false });
-  video.addEventListener('contextmenu', (e) => e.preventDefault());
-  window.addEventListener('keydown', onKey, true);
-  window.addEventListener('keyup', onKey, true);
-  window.addEventListener('blur', releaseAll);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
-  document.addEventListener('pointerlockchange', () => { if (!locked()) releaseAll(); });
+  const events = new AbortController();
+  const { signal } = events;
+  video.addEventListener('mousemove', onMove, { signal });
+  document.addEventListener('mousemove', (e) => { if (locked()) onMove(e); }, { signal });
+  video.addEventListener('mousedown', onDown, { signal });
+  video.addEventListener('mouseup', onUp, { signal });
+  video.addEventListener('wheel', onWheel, { passive: false, signal });
+  video.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
+  window.addEventListener('keydown', onKey, { capture: true, signal });
+  window.addEventListener('keyup', onKey, { capture: true, signal });
+  window.addEventListener('blur', releaseAll, { signal });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); }, { signal });
+  document.addEventListener('pointerlockchange', () => { if (!locked()) releaseAll(); }, { signal });
 
-  return () => clearInterval(flush);
+  return () => { events.abort(); clearInterval(flush); };
 }
 
 /**
@@ -264,14 +266,16 @@ export function attachKeyboard(box, reliable) {
     prev = box.value;
     if (!composing && (!box.value.startsWith(BASE) || b.length > 40)) reset();
   };
-  box.addEventListener('input', onInput);
-  box.addEventListener('compositionstart', () => { composing = true; });
-  box.addEventListener('compositionend', () => { composing = false; onInput(); });
-  box.addEventListener('focus', reset);
+  const events = new AbortController();
+  box.addEventListener('input', onInput, { signal: events.signal });
+  box.addEventListener('compositionstart', () => { composing = true; }, { signal: events.signal });
+  box.addEventListener('compositionend', () => { composing = false; onInput(); }, { signal: events.signal });
+  box.addEventListener('focus', reset, { signal: events.signal });
   reset();
   return {
     open: () => { reset(); box.focus({ preventScroll: true }); },
     close: () => box.blur(),
+    stop: () => { events.abort(); box.blur(); },
     isOpen: () => document.activeElement === box,
   };
 }

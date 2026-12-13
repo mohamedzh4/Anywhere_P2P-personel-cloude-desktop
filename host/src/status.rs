@@ -152,6 +152,7 @@ pub fn run(server: Server, cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>
             }
             (Method::Post, "/api/disconnect") if marked => {
                 let mut s = state.lock().expect("state");
+                s.cancel_connecting();
                 if let Some(h) = s.session.take() {
                     h.stop();
                     s.log("disconnected from the status page");
@@ -165,6 +166,7 @@ pub fn run(server: Server, cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>
             (Method::Post, "/api/stop-sharing") if marked => {
                 let mut s = state.lock().expect("state");
                 s.paused = true;
+                s.cancel_connecting();
                 if let Some(h) = s.session.take() {
                     h.stop();
                 }
@@ -266,6 +268,7 @@ pub fn run(server: Server, cfg: Arc<Mutex<Config>>, state: Arc<Mutex<HostState>>
                 let saved = config::save(&c);
                 let mut s = state.lock().expect("state");
                 // A new password also ends any session that used the old one.
+                s.cancel_connecting();
                 if let Some(h) = s.session.take() {
                     h.stop();
                 }
@@ -318,6 +321,7 @@ fn start_update(cfg: &Arc<Mutex<Config>>, state: &Arc<Mutex<HostState>>) {
                     if let Err(e) = crate::update::save_resume(&relay, !s.paused) {
                         s.log(format!("could not save the state for after the update: {e}"));
                     }
+                    s.cancel_connecting();
                     if let Some(h) = s.session.take() {
                         h.stop();
                     }

@@ -77,6 +77,7 @@ pub enum Started {
         answer: String,
         handle: Handle,
         plan: net::Plan,
+        uncertain: bool,
     },
     /// Both networks are strict and a relay is ready: ask the browser to use it.
     NeedRelay,
@@ -87,6 +88,7 @@ pub enum Started {
 type Routes = Arc<Mutex<HashMap<SocketAddr, Arc<UdpSocket>>>>;
 
 enum Msg {
+    Candidate(String),
     Net { data: Vec<u8>, source: SocketAddr, destination: SocketAddr },
     Frame { data: Vec<u8>, rtp_90k: u64, captured: Instant },
     Audio { data: Vec<u8>, rtp_48k: u64 },
@@ -95,6 +97,8 @@ enum Msg {
 struct Shared {
     stop: AtomicBool,
     connected: AtomicBool,
+    ready: AtomicBool,
+    active: AtomicBool,
     want_keyframe: AtomicBool,
     estimate_bps: AtomicU64,
     status: Mutex<Status>,
@@ -110,12 +114,23 @@ impl Shared {
 }
 
 pub struct Handle {
+    tx: Sender<Msg>,
     shared: Arc<Shared>,
 }
 
 impl Handle {
     pub fn stop(&self) {
         self.shared.stop.store(true, Ordering::Relaxed);
+    }
+    pub fn candidate_sink(&self) -> impl Fn(String) + Send + 'static {
+        let tx = self.tx.clone();
+        move |line| { let _ = tx.send(Msg::Candidate(line)); }
+    }
+    pub fn ready(&self) -> bool {
+        self.shared.ready.load(Ordering::Acquire) && !self.is_done()
+    }
+    pub fn activate(&self) {
+        self.shared.active.store(true, Ordering::Release);
     }
     pub fn is_done(&self) -> bool {
         self.shared.stop.load(Ordering::Relaxed)
@@ -209,14 +224,39 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
     let browser_nat =
         net::Nat::from_ports(browser.first().map(|(_, p)| p.as_slice()).unwrap_or(&[]));
     let relay_ips = net::relay_ips(offer_sdp);
+    let same_ip = mapped.is_some_and(|m| browser.iter().any(|(ip, _)| *ip == m.ip()));
+    let names = net::mdns_candidates(offer_sdp);
+    let check_local = !names.is_empty() && (same_ip || browser.is_empty() || mapped.is_none());
+    let local_peers = if opts.bind.is_none() && check_local {
+        net::resolve_mdns(&names, Duration::from_millis(900))
+    } else {
+        Vec::new()
+    };
+    // Ask the OS which interface routes to each peer, respecting VPN routes.
+    if opts.bind.is_none() {
+        for ip in net::offer_ips(offer_sdp).into_iter().chain(local_peers.iter().map(SocketAddr::ip)) {
+            if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() { continue; }
+            let Ok(route) = UdpSocket::bind("0.0.0.0:0") else { continue };
+            if route.connect(SocketAddr::new(ip, 9)).is_err() { continue; }
+            let Ok(addr) = route.local_addr() else { continue };
+            if addr.ip() == v4 || addr.ip().is_loopback() || socks.iter().any(|s| s.local.ip() == addr.ip()) { continue; }
+            let Ok(socket) = UdpSocket::bind(SocketAddr::new(addr.ip(), 0)) else { continue };
+            let Ok(local) = socket.local_addr() else { continue };
+            if let Ok(candidate) = Candidate::host(local, "udp") {
+                rtc.add_local_candidate(candidate);
+                offered.push(format!("local {local}"));
+                socks.push(Sock { socket, local });
+            }
+        }
+    }
     let plan = match mode {
         _ if opts.bind.is_some() => net::Plan::Direct,
         Mode::Relayed { .. } => net::Plan::Relay,
         Mode::Auto { harder: true, .. } => net::Plan::Harder,
+        Mode::Auto { .. } if !local_peers.is_empty() => net::Plan::Direct,
         Mode::Auto { .. } => {
-            let same_ip = mapped.is_some_and(|m| browser.iter().any(|(ip, _)| *ip == m.ip()));
             let both_v6 = socks.iter().any(|s| s.local.is_ipv6()) && net::offer_has_ipv6(offer_sdp);
-            net::plan(host_nat, browser_nat, same_ip, both_v6)
+            net::plan(host_nat, browser_nat, both_v6)
         }
     };
     if opts.bind.is_none() {
@@ -225,6 +265,7 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
     // A relay is ready and a plain direct path is not certain: offer both at
     // once (the browser adds the relay to its offer; ICE keeps the direct
     // path when it works). Never only the relay: direct is always tried too.
+    let uncertain = host_nat == net::Nat::Uncertain || browser_nat == net::Nat::Uncertain || same_ip;
     if let Mode::Auto { relay_ready: true, harder: false } = mode {
         if plan != net::Plan::Direct {
             crate::say!(
@@ -270,10 +311,8 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
         // Same internet connection (same public address), or no public
         // address from the browser: it is probably on this network. Look up
         // its hidden local address, so the path stays inside the network.
-        let same_ip = mapped.is_some_and(|m| browser.iter().any(|(ip, _)| *ip == m.ip()));
-        let names = net::mdns_candidates(offer_sdp);
-        if !names.is_empty() && (same_ip || browser.is_empty()) {
-            let found = net::resolve_mdns(&names, Duration::from_millis(900));
+        if check_local {
+            let found = local_peers;
             for a in &found {
                 if let Ok(c) = Candidate::host(*a, "udp") {
                     rtc.add_remote_candidate(c);
@@ -292,7 +331,7 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
             // The harder round guesses only on a side that is really strict:
             // guessing for an easy network adds nothing but noise.
             net::Plan::Harder if !host_nat.strict() && !browser_nat.strict() => {
-                crate::say!("  plan: trying again (both networks look easy: no port guessing)")
+                crate::say!("  plan: trying again (no evidence of changing ports)")
             }
             net::Plan::Harder if !host_nat.strict() => {
                 crate::say!("  plan: trying harder: the browser's nearby ports are opened from here")
@@ -319,7 +358,7 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
             }
             net::Plan::Relay if matches!(mode, Mode::Relayed { .. }) => crate::say!("  plan: direct and the relay together"),
             net::Plan::Relay => crate::say!(
-                "  both networks are strict (this PC: {}, browser: {}) and no relay is set up: a direct path is unlikely",
+                "  no reliable direct path identified (this PC: {}, browser: {}) and no relay is available: a direct path is unlikely",
                 host_nat.describe(),
                 browser_nat.describe()
             ),
@@ -329,6 +368,8 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
     let shared = Arc::new(Shared {
         stop: AtomicBool::new(false),
         connected: AtomicBool::new(false),
+        ready: AtomicBool::new(false),
+        active: AtomicBool::new(opts.bind.is_some()),
         want_keyframe: AtomicBool::new(true),
         estimate_bps: AtomicU64::new((opts.max_bitrate_bps / 2) as u64),
         status: Mutex::new(Status {
@@ -373,6 +414,7 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
         thread::Builder::new().name("encode".into()).spawn(move || encode_loop(opts, tx, shared)).map_err(|e| e.to_string())?;
     }
     let handle = Handle {
+        tx: tx.clone(),
         shared: shared.clone(),
     };
     thread::Builder::new()
@@ -391,6 +433,7 @@ pub fn start(offer_sdp: &str, opts: Options, mode: Mode) -> Result<Started, Stri
         answer,
         handle,
         plan,
+        uncertain,
     })
 }
 
@@ -518,7 +561,7 @@ fn probe_strict_browser(rtc: &mut Rtc, offer_sdp: &str) {
         let pattern = net::port_pattern(&ports);
         let list = ports.iter().map(u16::to_string).collect::<Vec<_>>().join(",");
         match &pattern {
-            net::PortPattern::Stable => crate::say!("  browser offers: public {ip}:{list} (easy network)"),
+            net::PortPattern::Stable => crate::say!("  browser offers: public {ip}:{list} (one observed port, NAT uncertain)"),
             net::PortPattern::Sequential { .. } => {
                 let probe = net::predicted_ports(&pattern, 40);
                 for port in &probe {
@@ -756,7 +799,7 @@ fn rtc_loop(
     mut rtc: Rtc,
     socks: Vec<Sock>,
     routes: Routes,
-    relay_ips: Vec<IpAddr>,
+    mut relay_ips: Vec<IpAddr>,
     turn: Option<crate::turn::Turn>,
     rx: Receiver<Msg>,
     tx: Sender<Msg>,
@@ -773,6 +816,7 @@ fn rtc_loop(
     let mut ctl: Option<ChannelId> = None;
     let mut transfer = crate::transfer::Transfer::new();
     let mut path_known = false;
+    let mut reconnect_until = None;
     let deadline_connect = Instant::now() + Duration::from_secs(30);
 
     loop {
@@ -812,16 +856,22 @@ fn rtc_loop(
             }
             Output::Event(ev) => {
                 match ev {
+                    Event::Connected => shared.ready.store(true, Ordering::Release),
                     Event::IceConnectionStateChange(s) => match s {
                         IceConnectionState::Connected | IceConnectionState::Completed => {
+                            reconnect_until = None;
                             shared.want_keyframe.store(true, Ordering::Relaxed);
                             shared.connected.store(true, Ordering::Relaxed);
                             shared.set(|st| st.state = "streaming".into());
                         }
                         IceConnectionState::Disconnected if !shared.connected.load(Ordering::Relaxed) => {
-                            return Err("no working path between the two networks (see the lines above)".into())
+                            // An authenticated late candidate can still establish ICE.
                         }
-                        IceConnectionState::Disconnected => return Ok(()),
+                        IceConnectionState::Disconnected => {
+                            injector.release_all();
+                            reconnect_until.get_or_insert_with(|| Instant::now() + Duration::from_secs(10));
+                            shared.set(|st| st.state = "reconnecting".into());
+                        }
                         _ => {}
                     },
                     Event::MediaAdded(m) if m.kind == MediaKind::Video => {
@@ -856,6 +906,7 @@ fn rtc_loop(
                         }
                     }
                     Event::ChannelData(d) => {
+                        if !shared.active.load(Ordering::Acquire) || shared.stop.load(Ordering::Relaxed) { continue; }
                         if input_channels.contains(&d.id) {
                             if let Some(ev) = input::decode(&d.data) {
                                 injector.handle(ev);
@@ -879,8 +930,12 @@ fn rtc_loop(
             return Err("no connection within 30 s (no working path between the two networks)".into());
         }
 
-        let mut wait = timeout.saturating_duration_since(Instant::now());
-        if let Some(mut ch) = ctl.and_then(|id| rtc.channel(id)) {
+        let mut wait = timeout.saturating_duration_since(Instant::now()).min(Duration::from_millis(500));
+        if let Some(until) = reconnect_until {
+            if Instant::now() >= until { return Err("connection lost for 10 seconds".into()); }
+            wait = wait.min(until.saturating_duration_since(Instant::now()));
+        }
+        if let Some(mut ch) = ctl.filter(|_| shared.active.load(Ordering::Acquire)).and_then(|id| rtc.channel(id)) {
             let queued = ch.buffered_amount();
             // write() is Ok(false) when the buffer is full: kept and sent later.
             transfer.pump(queued, |binary, data| matches!(ch.write(binary, data), Ok(true)));
@@ -896,6 +951,12 @@ fn rtc_loop(
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
         };
         match msg {
+            Msg::Candidate(line) => {
+                if let Ok(candidate) = Candidate::from_sdp_string(&line) {
+                    if line.contains(" typ relay") { relay_ips.push(candidate.addr().ip()); }
+                    rtc.add_remote_candidate(candidate);
+                }
+            }
             Msg::Net { data, source, destination } => {
                 let Ok(contents) = data.as_slice().try_into() else { continue };
                 let input = Input::Receive(Instant::now(), Receive { proto: Protocol::Udp, source, destination, contents });
@@ -917,6 +978,7 @@ fn rtc_loop(
                 }
             }
             Msg::Frame { data, rtp_90k, captured } => {
+                if !shared.active.load(Ordering::Acquire) { continue; }
                 let Some((mid, pt)) = video else { continue };
                 let Some(writer) = rtc.writer(mid) else { continue };
                 let zero = MediaTime::from_millis(0);
@@ -929,6 +991,7 @@ fn rtc_loop(
                 shared.set(|st| st.input_events = n);
             }
             Msg::Audio { data, rtp_48k } => {
+                if !shared.active.load(Ordering::Acquire) { continue; }
                 let Some((mid, pt)) = audio else { continue };
                 let Some(writer) = rtc.writer(mid) else { continue };
                 let _ = writer.write(pt, Instant::now(), MediaTime::new(rtp_48k, Frequency::FORTY_EIGHT_KHZ), data);

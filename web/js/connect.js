@@ -21,8 +21,7 @@ export function describeNetwork(sdp) {
     ports.get(f[4]).add(Number(f[5]));
   }
   if (!ports.size) return 'This network did not let the browser find its public address (UDP may be blocked here).';
-  const p = [...ports.values()][0];
-  if (p.size < 2) return 'This network looks easy to reach.';
+  if (![...ports.values()].some((p) => p.size > 1)) return 'Only one public port per address was observed. NAT behavior is uncertain.';
   return 'This network gives a new public port for every destination (a strict network, common on phone hotspots).';
 }
 
@@ -41,8 +40,17 @@ export function checkIce(list) {
 }
 
 /** A receive-only peer connection with its offer made and its candidates gathered. */
-async function makePeer(iceServers, gatherMs) {
+export async function makePeer(iceServers, gatherMs) {
   const pc = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' });
+  try {
+    return await preparePeer(pc, gatherMs);
+  } catch (error) {
+    pc.close();
+    throw error;
+  }
+}
+
+async function preparePeer(pc, gatherMs) {
   const video = pc.addTransceiver('video', { direction: 'recvonly' });
   pc.addTransceiver('audio', { direction: 'recvonly' });
   const caps = RTCRtpReceiver.getCapabilities?.('video');
@@ -57,10 +65,14 @@ async function makePeer(iceServers, gatherMs) {
   await pc.setLocalDescription(await pc.createOffer());
   await new Promise((res) => {
     if (pc.iceGatheringState === 'complete') return res();
-    const t = setTimeout(res, gatherMs);
-    pc.addEventListener('icegatheringstatechange', () => {
-      if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); }
-    });
+    const finish = () => {
+      clearTimeout(timer);
+      pc.removeEventListener('icegatheringstatechange', check);
+      res();
+    };
+    const check = () => { if (pc.iceGatheringState === 'complete') finish(); };
+    const timer = setTimeout(finish, gatherMs);
+    pc.addEventListener('icegatheringstatechange', check);
   });
   return { pc, fast, reliable, ctl };
 }
@@ -69,14 +81,14 @@ export class ConnectError extends Error {
   constructor(kind, message) { super(message); this.kind = kind; }
 }
 
-function waitFor(pool, sid, predicate, ms) {
+function waitFor(pool, sid, predicate, ms, host) {
   return new Promise((resolve, reject) => {
     const t = setTimeout(() => { pool.listeners.delete(fn); reject(new ConnectError('timeout', 'timeout')); }, ms);
     const fn = (ev, msg) => {
-      if (msg.sid !== sid) return;
+      if (msg.sid !== sid || (host && ev.pubkey !== host)) return;
       if (msg.t === 'error') {
         clearTimeout(t); pool.listeners.delete(fn);
-        reject(new ConnectError(msg.reason, msg.reason === 'wait' ? String(msg.wait) : msg.reason));
+        reject(new ConnectError(msg.reason, msg.reason === 'wait' ? String(msg.wait) : String(msg.why || msg.reason).slice(0, 240)));
       } else if (predicate(ev, msg)) {
         clearTimeout(t); pool.listeners.delete(fn); resolve({ ev, msg });
       }
@@ -109,6 +121,8 @@ export async function connect(pcCode, password, onStep, { wantRelay = false, har
   pool.listeners = new Set();
   const send = (body, to) => pool.publish(makeEvent(sk, KIND, [['t', topic], ...(to ? [['p', to]] : [])], JSON.stringify(body)));
 
+  let peer;
+  let offered;
   try {
     onStep('Reaching the meeting point…');
     if ((await pool.ready(1, 6000)) === 0) {
@@ -116,7 +130,7 @@ export async function connect(pcCode, password, onStep, { wantRelay = false, har
     }
 
     // WebRTC offer first, so the handshake round trips stay short.
-    let peer = await makePeer(STUN, 3000);
+    peer = await makePeer(STUN, 3000);
 
     onStep('Looking for your PC…');
     const sid = pake.randomBytes(pake.SID_LEN);
@@ -143,12 +157,14 @@ export async function connect(pcCode, password, onStep, { wantRelay = false, har
     onStep(wantRelay ? 'Asking your PC for the relay…'
       : harder ? 'Trying harder: guessing ports on both sides…' : 'Connecting to your PC…');
     const offer = async (extra) => {
-      const sealed = await pake.seal(keys.kB2h, pake.aad('b2h', sid), enc.encode(peer.pc.localDescription.sdp));
-      const p = waitFor(pool, sidB64, (ev, m) => (m.t === 'answer' || m.t === 'relay') && ev.pubkey === host, 20000);
+      offered = peer.pc.localDescription.sdp;
+      const sealed = await pake.seal(keys.kB2h, pake.aad('b2h', sid), enc.encode(offered));
+      const p = waitFor(pool, sidB64, (ev, m) => (m.t === 'answer' || m.t === 'relay') && ev.pubkey === host, 20000, host);
       send({ v: 1, t: 'offer', sid: sidB64, tag: b64.enc(keys.tagB), sdp: b64.enc(sealed), ...extra }, host);
       try { return (await p).msg; } catch (e) {
         if (e.kind === 'failed') throw new ConnectError('failed', 'Your PC could not start the stream. Look at its status page.');
-        if (e.kind === 'norelay') throw new ConnectError('norelay', 'Your PC has no relay to offer right now.');
+        if (e.kind === 'paused') throw new ConnectError('paused', 'Sharing stopped or this connection was cancelled on the PC.');
+        if (e.kind === 'norelay') throw new ConnectError('norelay', e.message === 'norelay' ? 'Relay unavailable.' : e.message);
         throw new ConnectError('offline', 'Your PC stopped answering.');
       }
     };
@@ -164,7 +180,7 @@ export async function connect(pcCode, password, onStep, { wantRelay = false, har
       if (!servers) throw new ConnectError('tamper', 'The relay details were damaged on the way. Try again.');
       onStep('Trying direct and the relay together…');
       try { peer.pc.close(); } catch (_) {}
-      peer = await makePeer([...STUN, ...servers], 5000);
+      peer = await makePeer([...STUN, ...servers], 10000);
       relayed = true;
       reply = await offer({ relay: true });
       if (reply.t !== 'answer') throw new ConnectError('failed', 'Your PC could not start the stream through the relay.');
@@ -172,9 +188,34 @@ export async function connect(pcCode, password, onStep, { wantRelay = false, har
     const sdp = await pake.open(keys.kH2b, pake.aad('h2b', sid), b64.dec(reply.sdp));
     if (!sdp) throw new ConnectError('tamper', 'The answer was damaged on the way. Try again.');
     await peer.pc.setRemoteDescription({ type: 'answer', sdp: dec.decode(sdp) });
+    // Include candidates gathered while the PC prepared its answer.
+    const pc = peer.pc;
+    const known = new Set(offered.split(/\r?\n/).map((line) => line.slice(2)));
+    const publish = async (line) => {
+      if (!line || known.has(line) || !/^candidate:\S+ 1 udp /i.test(line)) return;
+      known.add(line);
+      const ice = await pake.seal(keys.kB2h, pake.aad('b2h-ice', sid), enc.encode(line));
+      if (!pool.closed) send({ v: 1, t: 'candidate', sid: sidB64, ice: b64.enc(ice) }, host);
+    };
+    const late = (line) => publish(line).catch(() => console.warn('Could not send a late ICE candidate'));
+    const onCandidate = (e) => late(e.candidate?.candidate);
+    pc.addEventListener('icecandidate', onCandidate);
+    for (const line of pc.localDescription.sdp.split(/\r?\n/)) {
+      if (line.startsWith('a=candidate:')) late(line.slice(2));
+    }
+    const finish = () => {
+      clearTimeout(timer);
+      pc.removeEventListener('icecandidate', onCandidate);
+      pc.removeEventListener('connectionstatechange', check);
+      pool.close();
+    };
+    const check = () => { if (['connected', 'closed', 'failed'].includes(pc.connectionState)) finish(); };
+    const timer = setTimeout(finish, pc.iceGatheringState === 'complete' ? 2000 : 20000);
+    pc.addEventListener('connectionstatechange', check);
     return { ...peer, plan: relayed ? 'relay' : String(reply.plan || 'direct'), relayOk: !!reply.relay_ok && !relayed, why: String(reply.why || '') };
-  } finally {
-    // The relays are only for the hello; media goes straight to the PC.
-    setTimeout(() => pool.close(), 2000);
+  } catch (error) {
+    peer?.pc.close();
+    pool.close();
+    throw error;
   }
 }
